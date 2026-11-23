@@ -561,28 +561,147 @@
       if (state.currentDoc?.theme) themeSelect.value = state.currentDoc.theme;
     }
 
-    const custPicker = $("orderCustomerPicker");
-    if (custPicker) {
-      custPicker.innerHTML =
-        `<option value="">— 从客户库快速带入 (${state.customers.length}) —</option>` +
-        state.customers
-          .map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.company)} ${c.contact ? "· " + escapeHtml(c.contact) : ""}</option>`)
-          .join("");
+    const custSearch = $("orderCustomerSearchInput");
+    if (custSearch) {
+      custSearch.placeholder = `🔍 搜索客户 (${state.customers.length})：公司 / 联系人 / 国家 / 邮箱...`;
     }
 
-    const prodPicker = $("orderProductPicker");
-    if (prodPicker) {
-      prodPicker.innerHTML =
-        `<option value="">＋ 从产品库选择添加 SKU (${state.products.length})...</option>` +
-        state.products
+    const prodSearch = $("orderProductSearchInput");
+    if (prodSearch) {
+      prodSearch.placeholder = `🔍 搜索产品 (${state.products.length})：SKU / 品名 / 规格 / HS...`;
+    }
+  }
+
+  function matchesKeywords(parts, query) {
+    const tokens = String(query || "")
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+    if (!tokens.length) return true;
+    const haystack = parts
+      .map(v => String(v || "").toLowerCase())
+      .join(" ");
+    return tokens.every(tok => haystack.includes(tok));
+  }
+
+  function filterCustomersByKeyword(query) {
+    return state.customers
+      .filter(c => matchesKeywords([c.company, c.contact, c.country, c.email, c.phone, c.address], query))
+      .slice(0, 24);
+  }
+
+  function filterProductsByKeyword(query) {
+    return state.products
+      .filter(p => matchesKeywords([p.sku, p.model, p.name, p.specification, p.spec, p.hsCode, p.hs, p.origin], query))
+      .slice(0, 24);
+  }
+
+  function applyCustomerToOrder(found) {
+    if (!found || !state.currentDoc) return;
+    state.currentDoc.buyer = {
+      company: found.company || "",
+      contact: found.contact || "",
+      country: found.country || "",
+      email: found.email || "",
+      phone: found.phone || "",
+      website: found.website || "",
+      address: found.address || "",
+    };
+    syncOrderFormFromState();
+    refreshOrderPreview();
+    showToast(`已带入客户「${found.company}」`);
+  }
+
+  function addCatalogProductToOrder(found) {
+    if (!found || !state.currentDoc) return;
+    state.currentDoc.items.push(
+      productToOrderItem(found, optNum(found.moq), state.currentDoc.currency, state.currentDoc.priceTier)
+    );
+    renderOrderItemsList();
+    refreshOrderPreview();
+    showToast(`已添加商品「${found.sku || found.name}」`);
+  }
+
+  function bindSearchCombobox({ inputId, menuId, getMatches, renderItem, onSelect, emptyText }) {
+    const input = $(inputId);
+    const menu = $(menuId);
+    if (!input || !menu) return;
+    let activeIdx = 0;
+    let currentMatches = [];
+
+    const close = () => {
+      menu.classList.add("hidden");
+      activeIdx = 0;
+    };
+
+    const render = () => {
+      currentMatches = getMatches(input.value);
+      activeIdx = 0;
+      if (!currentMatches.length) {
+        menu.innerHTML = `<div class="search-combobox-empty">${escapeHtml(emptyText)}</div>`;
+      } else {
+        menu.innerHTML = currentMatches
           .map(
-            p =>
-              `<option value="${escapeHtml(p.id)}">${escapeHtml(p.sku)} · ${escapeHtml(p.name)} (${
-                p.usdReg != null ? formatMoney(p.usdReg, p.currency || "USD") : "待填单价"
-              })</option>`
+            (item, idx) =>
+              `<button type="button" class="search-combobox-item${idx === 0 ? " is-active" : ""}" data-combo-idx="${idx}">${renderItem(item)}</button>`
           )
           .join("");
-    }
+        menu.querySelectorAll("[data-combo-idx]").forEach(btn => {
+          btn.addEventListener("mousedown", e => {
+            e.preventDefault();
+            const picked = currentMatches[Number(btn.dataset.comboIdx)];
+            if (picked) {
+              onSelect(picked);
+              input.value = "";
+              close();
+            }
+          });
+        });
+      }
+      menu.classList.remove("hidden");
+    };
+
+    const syncHighlight = () => {
+      const items = menu.querySelectorAll(".search-combobox-item");
+      items.forEach((el, idx) => el.classList.toggle("is-active", idx === activeIdx));
+      items[activeIdx]?.scrollIntoView({ block: "nearest" });
+    };
+
+    input.addEventListener("focus", render);
+    input.addEventListener("input", render);
+    input.addEventListener("keydown", e => {
+      if (menu.classList.contains("hidden")) {
+        if (e.key === "ArrowDown") {
+          render();
+          e.preventDefault();
+        }
+        return;
+      }
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        if (currentMatches.length) {
+          activeIdx = (activeIdx + 1) % currentMatches.length;
+          syncHighlight();
+        }
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        if (currentMatches.length) {
+          activeIdx = (activeIdx - 1 + currentMatches.length) % currentMatches.length;
+          syncHighlight();
+        }
+      } else if (e.key === "Enter") {
+        if (currentMatches.length) {
+          e.preventDefault();
+          onSelect(currentMatches[activeIdx] || currentMatches[0]);
+          input.value = "";
+          close();
+        }
+      } else if (e.key === "Escape") {
+        close();
+      }
+    });
+    input.addEventListener("blur", () => setTimeout(close, 140));
   }
 
   function loadDocumentIntoEditor(doc) {
@@ -726,7 +845,7 @@
     if (!container || !doc) return;
 
     if (!doc.items.length) {
-      container.innerHTML = `<div class="empty-state">尚未添加商品行，请从产品库选择或点击「＋ 新增空白行」</div>`;
+      container.innerHTML = `<div class="empty-state">尚未添加商品行，请在上方输入关键词检索产品 SKU，或点击「＋ 新增空白行」</div>`;
       return;
     }
 
@@ -735,8 +854,6 @@
         const qtyVal = optNum(item.quantity);
         const priceVal = optNum(item.unitPrice ?? item.price);
         const lineTotal = qtyVal != null && priceVal != null ? (qtyVal * priceVal).toFixed(2) : null;
-        const upc = optNum(item.unitsPerCarton);
-        const cartonsText = qtyVal != null && upc && upc > 0 ? `${Math.ceil(qtyVal / upc)} CTNS` : "未填箱规";
         const thumb = item.image || "";
         const thumbHtml = thumb
           ? `<img src="${escapeHtml(thumb)}" class="order-item-thumb" data-item-pick-img="${idx}" title="点击更换该行产品图片" alt="SKU" />`
@@ -747,9 +864,10 @@
         return `<div class="order-item-card" data-item-idx="${idx}">
           <div class="order-item-top">
             ${thumbHtml}
-            <div>
-              <label class="text-muted">型号 (SKU)</label>
-              <input type="text" class="form-input form-input-sm" data-item-field="sku" data-idx="${idx}" value="${escapeHtml(item.sku || "")}" placeholder="待填型号" />
+            <div class="search-combobox-inline">
+              <label class="text-muted">型号 (SKU · 可检索)</label>
+              <input type="text" class="form-input form-input-sm" autocomplete="off" data-item-field="sku" data-idx="${idx}" value="${escapeHtml(item.sku || "")}" placeholder="输入 SKU/品名检索" />
+              <div class="search-combobox-menu hidden" data-sku-suggest-menu="${idx}"></div>
             </div>
             <div>
               <label class="text-muted">品名</label>
@@ -778,25 +896,14 @@
             </div>
             <div>
               <label class="text-muted">HS 编码 / MOQ</label>
-              <div style="display:grid;grid-template-columns:1.2fr .8fr;gap:4px">
+              <div style="display:grid;grid-template-columns:1.2fr .8fr;gap:6px">
                 <input type="text" class="form-input form-input-sm" data-item-field="hsCode" data-idx="${idx}" value="${escapeHtml(item.hsCode || "")}" placeholder="HS Code" />
                 <input type="number" class="form-input form-input-sm" data-item-field="moq" data-idx="${idx}" value="${numInputVal(item.moq)}" placeholder="MOQ" />
               </div>
             </div>
             <div>
-              <label class="text-muted">每箱数 (${cartonsText})</label>
-              <input type="number" class="form-input form-input-sm" data-item-field="unitsPerCarton" data-idx="${idx}" value="${numInputVal(upc)}" placeholder="未填" />
-            </div>
-            <div>
-              <label class="text-muted">单箱毛重/净重 (kg)</label>
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
-                <input type="number" step="0.1" class="form-input form-input-sm" data-item-field="grossWeightKg" data-idx="${idx}" value="${numInputVal(item.grossWeightKg)}" placeholder="G.W." />
-                <input type="number" step="0.1" class="form-input form-input-sm" data-item-field="netWeightKg" data-idx="${idx}" value="${numInputVal(item.netWeightKg)}" placeholder="N.W." />
-              </div>
-            </div>
-            <div>
               <label class="text-muted">阶梯区间价</label>
-              <div class="text-muted" style="font-size:10px;max-width:170px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${escapeHtml(rangesSummary)}">${escapeHtml(rangesSummary || "未配置")}</div>
+              <div class="text-muted" style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-top:4px" title="${escapeHtml(rangesSummary)}">${escapeHtml(rangesSummary || "未配置")}</div>
             </div>
           </div>
         </div>`;
@@ -804,12 +911,58 @@
       .join("");
 
     container.querySelectorAll("[data-item-field]").forEach(input => {
+      const idx = Number(input.dataset.idx);
+      const field = input.dataset.itemField;
+
+      if (field === "sku") {
+        const menu = container.querySelector(`[data-sku-suggest-menu="${idx}"]`);
+        const hideMenu = () => menu?.classList.add("hidden");
+        const showSuggestions = () => {
+          if (!menu || !state.products.length) return hideMenu();
+          const matches = filterProductsByKeyword(input.value).slice(0, 10);
+          if (!matches.length) return hideMenu();
+          menu.innerHTML = matches
+            .map(
+              (p, mIdx) => `<button type="button" class="search-combobox-item" data-row-sku-pick="${mIdx}">
+                ${p.image ? `<img src="${escapeHtml(p.image)}" class="search-combobox-thumb" alt="" />` : ""}
+                <div class="search-combobox-main">
+                  <div class="search-combobox-title">${escapeHtml(p.sku)} · ${escapeHtml(p.name || "")}</div>
+                  <div class="search-combobox-sub">${escapeHtml(p.specification || p.spec || p.hsCode || "")}</div>
+                </div>
+                <span class="search-combobox-price">${p.usdReg != null ? formatMoney(p.usdReg, p.currency || "USD") : "待填"}</span>
+              </button>`
+            )
+            .join("");
+          menu.querySelectorAll("[data-row-sku-pick]").forEach(btn => {
+            btn.addEventListener("mousedown", e => {
+              e.preventDefault();
+              const picked = matches[Number(btn.dataset.rowSkuPick)];
+              if (!picked || !doc.items[idx]) return;
+              const existingQty = optNum(doc.items[idx].quantity);
+              doc.items[idx] = productToOrderItem(
+                picked,
+                existingQty != null ? existingQty : optNum(picked.moq),
+                doc.currency,
+                doc.priceTier
+              );
+              renderOrderItemsList();
+              refreshOrderPreview();
+            });
+          });
+          menu.classList.remove("hidden");
+        };
+        input.addEventListener("focus", showSuggestions);
+        input.addEventListener("input", showSuggestions);
+        input.addEventListener("blur", () => setTimeout(hideMenu, 140));
+        input.addEventListener("keydown", e => {
+          if (e.key === "Escape") hideMenu();
+        });
+      }
+
       input.addEventListener("input", () => {
-        const idx = Number(input.dataset.idx);
-        const field = input.dataset.itemField;
         const item = doc.items[idx];
         if (!item) return;
-        if (["quantity", "unitPrice", "moq", "unitsPerCarton", "grossWeightKg", "netWeightKg"].includes(field)) {
+        if (["quantity", "unitPrice", "moq"].includes(field)) {
           item[field] = optNum(input.value);
           if (field === "unitPrice") item.price = item[field];
           if (field === "quantity" && doc.priceTier === "range" && item.priceRanges?.length) {
@@ -824,7 +977,9 @@
         }
         refreshOrderPreview();
       });
-      input.addEventListener("change", () => renderOrderItemsList());
+      if (field !== "sku") {
+        input.addEventListener("change", () => renderOrderItemsList());
+      }
     });
 
     container.querySelectorAll("[data-item-pick-img]").forEach(el => {
@@ -897,11 +1052,7 @@
       box.innerHTML = `✓ 单据校验通过（可导出正式 PDF）：商品小计 <b>${formatMoney(
         t.subtotal,
         calculated.currency
-      )}</b>，总计 <b>${formatMoney(t.totalAmount, calculated.currency)}</b>${
-        t.totalCartons ? ` · 总箱数 <b>${t.totalCartons} CTNS</b>` : ""
-      }${t.totalGrossWeight != null ? ` · 总毛重 <b>${t.totalGrossWeight} kg</b>` : ""}${
-        t.totalNetWeight != null ? ` · 总净重 <b>${t.totalNetWeight} kg</b>` : ""
-      }${t.totalCbm != null ? ` · 总体积 <b>${t.totalCbm} CBM</b>` : ""}`;
+      )}</b>，总计 <b>${formatMoney(t.totalAmount, calculated.currency)}</b>`;
     }
   }
 
@@ -2030,21 +2181,16 @@
       $(id)?.addEventListener("change", () => refreshOrderPreview());
     });
 
-    $("orderCustomerPicker")?.addEventListener("change", e => {
-      const found = state.customers.find(c => c.id === e.target.value);
-      if (found && state.currentDoc) {
-        state.currentDoc.buyer = {
-          company: found.company || "",
-          contact: found.contact || "",
-          country: found.country || "",
-          email: found.email || "",
-          phone: found.phone || "",
-          website: found.website || "",
-          address: found.address || "",
-        };
-        syncOrderFormFromState();
-        refreshOrderPreview();
-      }
+    bindSearchCombobox({
+      inputId: "orderCustomerSearchInput",
+      menuId: "orderCustomerSearchMenu",
+      getMatches: filterCustomersByKeyword,
+      renderItem: c => `<div class="search-combobox-main">
+        <div class="search-combobox-title">${escapeHtml(c.company || "未命名客户")}</div>
+        <div class="search-combobox-sub">${escapeHtml([c.contact, c.country, c.email].filter(Boolean).join(" · ") || "无附加联系信息")}</div>
+      </div>`,
+      onSelect: applyCustomerToOrder,
+      emptyText: "未找到匹配客户，可在下方手工填写后点击「存为新客户」",
     });
 
     $("orderSaveCustomerBtn")?.addEventListener("click", async () => {
@@ -2055,16 +2201,18 @@
       showToast(`已将「${b.company}」保存到客户库`);
     });
 
-    $("orderProductPicker")?.addEventListener("change", e => {
-      const found = state.products.find(p => p.id === e.target.value);
-      if (found && state.currentDoc) {
-        state.currentDoc.items.push(
-          productToOrderItem(found, optNum(found.moq), state.currentDoc.currency, state.currentDoc.priceTier)
-        );
-        e.target.value = "";
-        renderOrderItemsList();
-        refreshOrderPreview();
-      }
+    bindSearchCombobox({
+      inputId: "orderProductSearchInput",
+      menuId: "orderProductSearchMenu",
+      getMatches: filterProductsByKeyword,
+      renderItem: p => `${p.image ? `<img src="${escapeHtml(p.image)}" class="search-combobox-thumb" alt="" />` : ""}
+        <div class="search-combobox-main">
+          <div class="search-combobox-title">${escapeHtml(p.sku)} · ${escapeHtml(p.name || "")}</div>
+          <div class="search-combobox-sub">${escapeHtml([p.specification || p.spec, p.hsCode || p.hs].filter(Boolean).join(" · ") || "无规格说明")}</div>
+        </div>
+        <span class="search-combobox-price">${p.usdReg != null ? formatMoney(p.usdReg, p.currency || "USD") : "待填单价"}</span>`,
+      onSelect: addCatalogProductToOrder,
+      emptyText: "未找到匹配 SKU，可点击右侧「＋ 新增空白行」手工录入",
     });
 
     $("orderAddCustomItemBtn")?.addEventListener("click", () => {

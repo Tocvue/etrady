@@ -363,6 +363,98 @@ async function run({ app, win, store, model, wa, renderPdf, renderPackingPdf, ru
   })()`);
   await waitFor(wc, `window.__etradyApp.state.products.length >= 4 && window.__etradyApp.state.documents.length >= 2`);
 
+  // C0. v0.4.1 Verification: Keyword-searchable Customer & Product SKU comboboxes + NO packing spec fields in Order item form!
+  await wc.executeJavaScript(`(() => {
+    window.__etradyApp.loadDocumentIntoEditor(window.__etradyApp.createDefaultOrderDoc("quotation"));
+    window.__etradyApp.switchView("order");
+  })()`);
+  await sleep(120);
+
+  // 1) Verify old select pickers removed and keyword search inputs present
+  const v041Inputs = await wc.executeJavaScript(`({
+    oldCustSelect: Boolean(document.querySelector("#orderCustomerPicker")),
+    oldProdSelect: Boolean(document.querySelector("#orderProductPicker")),
+    custSearch: Boolean(document.querySelector("#orderCustomerSearchInput")),
+    prodSearch: Boolean(document.querySelector("#orderProductSearchInput")),
+  })`);
+  assert.equal(v041Inputs.oldCustSelect, false);
+  assert.equal(v041Inputs.oldProdSelect, false);
+  assert.equal(v041Inputs.custSearch, true);
+  assert.equal(v041Inputs.prodSearch, true);
+
+  // 2) Customer keyword search ("australia" -> matches Harbour Sends Pty Ltd) + Enter selects
+  await wc.executeJavaScript(`(() => {
+    const inp = document.querySelector("#orderCustomerSearchInput");
+    inp.focus();
+    inp.value = "australia";
+    inp.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await sleep(60);
+  const custMenuText = await wc.executeJavaScript(`document.querySelector("#orderCustomerSearchMenu").textContent`);
+  assert.match(custMenuText, /Harbour Sends Pty Ltd/);
+  await wc.executeJavaScript(`(() => {
+    const inp = document.querySelector("#orderCustomerSearchInput");
+    inp.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  })()`);
+  await sleep(80);
+  const pickedBuyer = await wc.executeJavaScript(`({
+    company: document.querySelector("#buyerCompany").value,
+    contact: document.querySelector("#buyerContact").value,
+  })`);
+  assert.equal(pickedBuyer.company, "Harbour Sends Pty Ltd");
+  assert.equal(pickedBuyer.contact, "Liam Carter");
+
+  // 3) Product SKU keyword search ("travel" -> matches TV-360) + screenshot + Enter adds product
+  await wc.executeJavaScript(`(() => {
+    const inp = document.querySelector("#orderProductSearchInput");
+    inp.scrollIntoView({ behavior: "instant", block: "center" });
+    inp.focus();
+    inp.value = "travel";
+    inp.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await sleep(80);
+  const prodMenuText = await wc.executeJavaScript(`document.querySelector("#orderProductSearchMenu").textContent`);
+  assert.match(prodMenuText, /TV-360/);
+  await wc.executeJavaScript(`(() => {
+    const inp = document.querySelector("#orderProductSearchInput");
+    inp.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  })()`);
+  await sleep(80);
+
+  // 4) Inline row-level SKU keyword autocomplete on a custom blank row ("tv-520" -> fills TV-520)
+  await wc.executeJavaScript(`(() => {
+    document.querySelector("#orderAddCustomItemBtn").click();
+    const skuInput = document.querySelector('#orderItemsContainer [data-item-field="sku"][data-idx="1"]');
+    skuInput.focus();
+    skuInput.value = "tv-520";
+    skuInput.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await sleep(60);
+  const inlineSuggestVisible = await wc.executeJavaScript(`!document.querySelector('[data-sku-suggest-menu="1"]').classList.contains("hidden")`);
+  assert.equal(inlineSuggestVisible, true);
+  await wc.executeJavaScript(`document.querySelector('[data-sku-suggest-menu="1"] [data-row-sku-pick="0"]').dispatchEvent(new MouseEvent("mousedown", { bubbles: true }))`);
+  await sleep(100);
+
+  // 5) Verify BOTH products added cleanly, ZERO packing spec inputs in Order item form, and syncPackingFromOrder still works!
+  const v041OrderItemsCheck = await wc.executeJavaScript(`(() => {
+    const packingInputs = document.querySelectorAll(
+      '#orderItemsContainer [data-item-field="unitsPerCarton"], #orderItemsContainer [data-item-field="grossWeightKg"], #orderItemsContainer [data-item-field="netWeightKg"]'
+    ).length;
+    return {
+      skus: window.__etradyApp.state.currentDoc.items.map(i => i.sku),
+      packingInputs,
+      retainedUpcInMemory: window.__etradyApp.state.currentDoc.items[0]?.unitsPerCarton,
+    };
+  })()`);
+  assert.deepEqual(v041OrderItemsCheck.skus, ["TV-360", "TV-520"]);
+  assert.equal(v041OrderItemsCheck.packingInputs, 0, "Order item form must NOT display redundant packing spec inputs");
+  assert.ok(v041OrderItemsCheck.retainedUpcInMemory > 0, "Catalog packing specs remain silently preserved for sync to Packing module");
+
+  // Capture screenshot of clean Card 3 (SKU search box + clean items with NO packing specs)
+  await wc.executeJavaScript(`document.querySelector("#orderItemsContainer").closest(".card").scrollIntoView({ behavior: "instant", block: "start" })`);
+  await sleep(120);
+  await captureWindowPng(win, "v041-order-sku-search-clean-items-1280.png");
+
   // Export actual PDFs for Tier Quotation, Chinese Emerald CI, 26-row Long Table, and Landscape Mixed-Carton Packing List
   const demoOrder = store.data.documents.find(d => d.lines?.some(l => l.sku === "TV-210")) || store.data.documents[0];
   const pdfArtifacts = {};
@@ -629,10 +721,12 @@ async function run({ app, win, store, model, wa, renderPdf, renderPackingPdf, ru
   console.log(
     JSON.stringify({
       ok: true,
-      version: "0.4.0",
+      version: "0.4.1",
       cleanWorkspaceZeroDemoPollution: true,
       v040InquiryRemovedAndWtransorInSlotVerified: true,
       v040StackedPreviewBelowFormsAt1280x800Verified: true,
+      v041KeywordSearchCustomerAndSkuVerified: true,
+      v041OrderFormNoPackingSpecsVerified: true,
       missingPricePdfGateVerified: true,
       zeroPriceSampleAndReloadVerified: true,
       v033EndpointResolutionSecretPreservationAnd404HintVerified: true,

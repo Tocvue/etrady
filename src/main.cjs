@@ -1180,7 +1180,7 @@ async function createWorkspace() {
     minWidth: 1024,
     minHeight: 700,
     show: false,
-    title: "Etrady 外贸智能工作台 · v0.4.0",
+    title: "Etrady 外贸智能工作台 · v0.4.1",
     icon: path.join(__dirname, "../build/icon.png"),
     webPreferences: windowOptions("preload.cjs"),
   });

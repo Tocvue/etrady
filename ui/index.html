@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self';" />
-  <title>Etrady 外贸智能工作台 · v0.4.0</title>
+  <title>Etrady 外贸智能工作台 · v0.4.1</title>
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
@@ -15,7 +15,7 @@
         <div class="brand-logo"><img src="./assets/etrady-logo.png" alt="Etrady" /></div>
         <div class="brand-text">
           <div class="brand-title">Etrady</div>
-          <div class="brand-subtitle">单机智能外贸工作台 · v0.4.0</div>
+          <div class="brand-subtitle">单机智能外贸工作台 · v0.4.1</div>
         </div>
       </div>
 
@@ -318,9 +318,10 @@
                 <div class="card-header">
                   <h3 class="card-title">2. 买方客户 (Buyer) 与贸易条款</h3>
                   <div class="card-header-actions">
-                    <select id="orderCustomerPicker" class="form-select form-select-sm">
-                      <option value="">— 从客户库快速带入 —</option>
-                    </select>
+                    <div class="search-combobox" id="orderCustomerCombobox">
+                      <input id="orderCustomerSearchInput" type="search" class="form-input form-input-sm" autocomplete="off" placeholder="🔍 搜索客户名 / 联系人 / 国家 / 邮箱..." />
+                      <div id="orderCustomerSearchMenu" class="search-combobox-menu hidden"></div>
+                    </div>
                     <button id="orderSaveCustomerBtn" type="button" class="btn btn-outline btn-xs">存为新客户</button>
                   </div>
                 </div>
@@ -432,13 +433,14 @@
               <div class="card editor-card">
                 <div class="card-header">
                   <div>
-                    <h3 class="card-title">3. 商品明细、图片、阶梯价与装箱规格</h3>
-                    <p class="card-subtitle">支持从产品库检索添加、上传单品图片、配置多数量区间价及自动核算毛净重体积</p>
+                    <h3 class="card-title">3. 商品明细、图片与阶梯价</h3>
+                    <p class="card-subtitle">支持关键词检索产品库添加 SKU、上传单品图片与多数量区间阶梯价（装箱规格请在左侧「装箱数据录入」独立管理）</p>
                   </div>
                   <div class="card-header-actions">
-                    <select id="orderProductPicker" class="form-select form-select-sm">
-                      <option value="">＋ 从产品库选择添加 SKU...</option>
-                    </select>
+                    <div class="search-combobox search-combobox-wide" id="orderProductCombobox">
+                      <input id="orderProductSearchInput" type="search" class="form-input form-input-sm" autocomplete="off" placeholder="🔍 搜索 SKU / 品名 / 规格 / HS 添加..." />
+                      <div id="orderProductSearchMenu" class="search-combobox-menu hidden"></div>
+                    </div>
                     <button id="orderAddCustomItemBtn" type="button" class="btn btn-primary btn-xs">＋ 新增空白行</button>
                   </div>
                 </div>

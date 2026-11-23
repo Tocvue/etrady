@@ -1,4 +1,4 @@
-# Etrady Public · v0.4.0（单机外贸单据、混装装箱与内置 WTransor 翻译工作台）
+# Etrady Public · v0.4.1（单机外贸单据、混装装箱与内置 WTransor 翻译工作台）
 
 Etrady Public 是一款**本地优先（Local-First）、完全单机运行**的外贸业务单据、混装装箱核算与内置 WhatsApp 实时翻译（WTransor 0.1.9 内核）桌面工作台。
 
@@ -81,10 +81,14 @@ npm run pack:mac
 npm run pack:win
 ```
 
-### v0.4.0 安装包输出路径
-- macOS Apple Silicon (`arm64`): `release/Etrady-Public-0.4.0-mac-arm64.dmg`
-- macOS Intel (`x64`): `release/Etrady-Public-0.4.0-mac-x64.dmg`
-- Windows (`x64`): `release/Etrady-Public-0.4.0-win-x64.exe`
+### v0.4.1 安装包输出路径
+- macOS Apple Silicon (`arm64`): `release/Etrady-Public-0.4.1-mac-arm64.dmg`
+- macOS Intel (`x64`): `release/Etrady-Public-0.4.1-mac-x64.dmg`
+- Windows (`x64`): `release/Etrady-Public-0.4.1-win-x64.exe`
+
+### v0.4.1 外贸单据关键词检索与表单去重
+- **客户与产品 SKU 关键词检索**：外贸业务单据录入表单中的「买方客户选择」与「产品库添加 SKU」（以及单行 SKU 输入框）全部升级为实时多词模糊检索下拉框，支持按公司名/联系人/国家/邮箱或 SKU/品名/规格/HS 编码秒搜带入，支持键盘上下键与回车快速选中。
+- **单据商品明细移除重复装箱规格**：商品明细行仅保留型号、品名、数量、单价、规格、HS 编码、MOQ 与阶梯价（从产品库选入的商品在内存中自动保留箱规，点击「同步到独立装箱单」仍可无缝带入独立装箱模块）。
 
 ### v0.4.0 界面精简与笔记本宽屏排版优化
 - **移除 AI 询盘工作台 / AI 询盘提取模块**：聚焦核心单机外贸制单、客户/产品库、混装装箱单与 WTransor WhatsApp 翻译体验，精简侧边栏与工具栏。

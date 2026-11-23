@@ -554,10 +554,24 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 /* Order Line Items */
 .order-items-list{display:grid;gap:10px;margin-bottom:12px}
 .order-item-card{border:1px solid #dfe7f3;border-radius:9px;padding:11px 12px;background:#fbfdff;display:grid;gap:8px}
-.order-item-top{display:grid;grid-template-columns:56px 110px 1.2fr 90px 100px 110px auto;gap:8px;align-items:center}
+.order-item-top{display:grid;grid-template-columns:56px 150px 1.35fr 95px 105px 115px auto;gap:8px;align-items:center}
 .order-item-thumb{width:52px;height:52px;border-radius:7px;object-fit:cover;border:1px solid #dce4f0;background:#fff;cursor:pointer}
-.order-item-sub{display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr auto;gap:8px;align-items:center;padding-top:6px;border-top:1px dashed #e4ebf4}
+.order-item-sub{display:grid;grid-template-columns:1.8fr 1.1fr 1fr;gap:10px;align-items:center;padding-top:6px;border-top:1px dashed #e4ebf4}
 .order-fees-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding-top:8px;border-top:1px solid #e7eef7}
+
+/* Keyword Search Combobox (Customer & Product SKU Pickers) */
+.search-combobox{position:relative;min-width:250px}
+.search-combobox-wide{min-width:290px}
+.search-combobox-inline{position:relative;width:100%}
+.search-combobox-menu{position:absolute;top:calc(100% + 4px);left:0;right:0;min-width:290px;max-height:280px;overflow-y:auto;background:#fff;border:1px solid #c9d8ec;border-radius:9px;box-shadow:0 12px 28px rgba(24,43,75,.16);z-index:60;padding:4px}
+.search-combobox-item{display:flex;align-items:center;gap:9px;width:100%;text-align:left;border:0;background:transparent;border-radius:6px;padding:7px 9px;cursor:pointer;color:#1d2d47}
+.search-combobox-item:hover,.search-combobox-item.is-active{background:#edf4ff;color:#14499b}
+.search-combobox-thumb{width:32px;height:32px;border-radius:5px;object-fit:cover;border:1px solid #dce5f2;background:#f8fafd;flex-shrink:0}
+.search-combobox-main{min-width:0;flex:1;display:grid;gap:2px}
+.search-combobox-title{font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.search-combobox-sub{font-size:11px;color:#5e708b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.search-combobox-price{font-size:11.5px;font-weight:700;color:#1f4b99;white-space:nowrap;flex-shrink:0}
+.search-combobox-empty{padding:10px 12px;font-size:11.5px;color:#667892;text-align:center}
 .validation-box{margin-top:10px;padding:10px 12px;border-radius:8px;background:#f4f8ff;border:1px solid #d3e2f8;font-size:12px;color:#224372;line-height:1.55}
 .validation-box.has-error{background:#fff5f5;border-color:#f3c4c7;color:#9e2831}
 .validation-box.is-ok{background:#eefbf5;border-color:#c3ebd8;color:#0f6e4f}

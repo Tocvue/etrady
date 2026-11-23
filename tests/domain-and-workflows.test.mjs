@@ -462,7 +462,7 @@ test("v0.2.0 Original Etrady feature parity: 10 doc types, 20 themes, 8 language
 
   // 5. JSON backup & restore
   const backupSnap = store.exportBackup();
-  assert.equal(backupSnap.version, "0.4.0");
+  assert.equal(backupSnap.version, "0.4.1");
   assert.equal(backupSnap.products.length, 2);
   const tempDir2 = fs.mkdtempSync(path.join(os.tmpdir(), "etrady-v020-restore-"));
   const store2 = new Store(tempDir2);
