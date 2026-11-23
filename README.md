@@ -1,148 +1,94 @@
-# Etrady Public
+# Etrady Public · v0.2.0（单机智能外贸单据、AI 询盘与内置 WTransor 翻译工作台）
 
-**Etrady Public** 是面向外贸与跨境 B2B 业务的单机优先（Local-First）桌面工作台，集成了**离线贸易单据与 PDF 导出**、**内置 WTransor（WhatsApp 翻译工作区）**以及**可溯源 AI 询盘工作台**。
+Etrady Public 是一款**本地优先（Local-First）、完全单机运行**的外贸业务单据、AI 询盘提取、混装装箱核算与内置 WhatsApp 实时翻译（WTransor 0.1.9 内核）桌面工作台。
 
----
-
-## 核心特性
-
-### 1. 完全单机运行与离线核心制单
-- **本地存储**：卖方资料、客户档案、产品目录、询盘记录与历史单据全部以原子写入方式保存在本机应用数据目录（`workspace.json`），无需云服务、无需注册账号、无需后台同步。
-- **五大外贸单据与离线 PDF 导出**：同一套商品与贸易条款可一键切换并导出：
-  - **报价单（Quotation / `Q`）**
-  - **形式发票（Proforma Invoice / `PI`）**
-  - **商业发票（Commercial Invoice / `CI`，含 HS 编码与原产地）**
-  - **发票（Invoice / `INV`）**
-  - **装箱单（Packing List / `PL`，自动计算箱数、净重、毛重与 CBM 体积）**
-- **中英文双语单据**：支持 `English` 与 `简体中文` 实时预览及本机离线生成标准 A4 PDF。
-- **清晰的联网边界**：断网环境下客户、产品、本机询盘提取、单据预览与 PDF 导出照常运行；**WTransor（WhatsApp Web）**与**用户自行配置的在线 AI 模型**为可选联网功能，界面在每次触发前均会明确提示。
-
-### 2. 内置 WTransor（WhatsApp 翻译工作区）
-- **免独立安装**：在 Etrady 左侧导航栏点击 `WTransor` 即可打开内置 WhatsApp 翻译工作区，沿用 WTransor `0.1.9` 的断线报错、重试面板与本机代理设置（支持 `http://`、`https://`、`socks4://`、`socks5://` 本机代理）。
-- **会话隔离**：使用独立分区 `persist:etrady-public-whatsapp`，并严格限制导航与权限边界在 `https://web.whatsapp.com`。
-- **收信翻译与发信前草稿翻译**：
-  - **译成中文**：鼠标划选聊天消息后点击「译成中文」，译文直接内嵌在所选消息气泡下方。
-  - **翻译草稿**：在 WhatsApp 输入框编写草稿后点击「翻译草稿」，在右下角预览面板核对后可一键替换输入框文字或复制译文，**绝不自动发送**。
-- **联动 Etrady 询盘与客户档案**：
-  - 提供**「分析为询盘」**与**「保存到客户档案」**入口，仅在用户主动划选消息并弹窗确认后将所选片段送入主窗口核对保存。
-  - **严禁自动发送消息、严禁全量抓取通讯录、严禁后台上传聊天记录。**
-
-### 3. 升级版 AI 询盘工作台
-- **多来源输入**：支持从 WTransor 导入用户选中的 WhatsApp 消息、直接粘贴文本、以及在独立 Worker 线程中离线解析常见邮件与附件（`.eml`、`.txt`、`.csv`、`.tsv`、`.pdf`、`.docx`、`.xlsx`、`.html`、`.htm`）。
-- **结构化字段与来源溯源**：自动提取公司、联系人、商务邮箱、电话/WhatsApp、官网、国家/地区、地址、登记号/税号、产品需求、型号/SKU、规格、数量、交期、贸易术语、付款方式与交付地点。
-- **四类来源严格区分**：
-  - `原文`：本机规则从询盘消息、邮件或附件原文直接提取并附精确引文。
-  - `公开资料`：从客户提供的官网或公开企业页面补充的公司/联系/登记信息（附原始链接，且绝不将公开网页文字当作采购数量需求）。
-  - `模型引证`：AI 模型从原文中引证并经字面校验通过的字段。
-  - `AI 推断`：模型根据上下文推断但未在引文中字面出现的值（不会自动填入采用值，需人工点击「采用此值」确认）。
-- **缺失项、冲突检测与去重**：自动标出各字段状态（`有来源` / `冲突待核实` / `AI 推断` / `缺失待补充`），生成**客户去重建议**、**待确认问题清单**与**英文回复草稿**。
-- **人工确认与一键转报价**：用户逐项核对并勾选确认后方可保存询盘（可同时新建或关联客户档案），保存后可一键转为报价单草稿并自动匹配产品目录价格与包装参数。
-- **默认本地处理与密钥安全存储**：默认使用本机规则（`rules`）；支持配置本机 Ollama 模型（`127.0.0.1`）或 OpenAI 兼容在线 HTTPS 接口（`online`）。在线模型 API Key 通过操作系统安全存储（macOS Keychain / Windows DPAPI）加密保存，绝不明文落盘。
+- **完全单机存储与离线制单**：客户库、产品库（含图片与阶梯价）、询盘草稿、历史单据、独立混装装箱单与企业抬头全部保存在本机数据目录（`workspace.json`），无需云端账号、无需联网即可完成全部单据录入、所见即所得实时预览与 A4 PDF 导出。
+- **可选联网边界清晰**：仅当用户主动打开内置 WhatsApp 翻译工作区（WTransor）或主动配置并触发在线大模型（DeepSeek / Kimi / 智谱 GLM / OpenAI 兼容接口）及公开网页资料补充时才发起受控网络请求；API 密钥通过系统级 `safeStorage`（macOS Keychain / Windows DPAPI）加密保存在本机。
+- **纯虚构演示数据**：仓库内置演示数据均为虚构公司、虚构客户、虚构 SKU 与虚构银行账号，不包含任何真实企业私有业务资料。
 
 ---
 
-## 目录结构
+## v0.2.0 核心能力与原版对齐清单
 
-```text
-Etrady Public/
-├── package.json                  # 项目配置、依赖版本与打包脚本
-├── LICENSE                       # MIT 开源许可证
-├── THIRD_PARTY_NOTICES.md        # 依赖与资源许可清单及开源许可证建议
-├── examples/
-│   ├── preferences.example.json  # 模型与 WTransor 代理示例配置
-│   ├── workspace.example.json    # 虚构卖方、客户与产品演示数据
-│   └── sample-inquiry.eml        # 虚构外贸询盘邮件示例（可直接导入测试）
-├── src/
-│   ├── main.cjs                  # Electron 主进程、IPC 路由、离线 PDF 渲染与文件导入
-│   ├── preload.cjs               # 主窗口 contextBridge 最小安全桥接
-│   ├── domain.cjs                # 领域校验、单据金额/装箱计算、客户去重与证据链规范化
-│   ├── store.cjs                 # 本机 workspace.json 原子持久化存储
-│   ├── document.cjs              # 报价单 / PI / CI / 发票 / 装箱单 HTML 渲染模板
-│   ├── inquiry.cjs               # 本机询盘提取、冲突/缺失汇总与 AI 模型结果校验合并
-│   ├── import.cjs                # 邮件（.eml）与附件（PDF/DOCX/XLSX/CSV/HTML/TXT）离线解析
-│   ├── parse-worker.cjs          # 附件解析隔离 Worker 线程（带内存与超时限制）
-│   ├── model.cjs                 # 模型配置、safeStorage 密钥加密、询盘分析与翻译调用
-│   ├── network.cjs               # URL 校验与防 SSRF 公开网络请求封装
-│   ├── whatsapp.cjs              # 内置 WTransor 窗口、WebContentsView 隔离会话与代理控制
-│   ├── wtx-ui-preload.cjs        # WTransor 顶部工具栏桥接脚本
-│   ├── desktop-smoke.cjs         # Electron 桌面端到端自动验收脚本（不打入安装包）
-│   └── whatsapp/
-│       ├── preload.cjs           # WhatsApp Web 选区提取、气泡译文渲染与草稿回填脚本
-│       └── styles.css            # WhatsApp Web 内嵌译文与预览浮层样式
-├── ui/
-│   ├── index.html                # Etrady 主工作台页面（严格 CSP）
-│   ├── style.css                 # 主工作台样式
-│   ├── app.js                    # 主工作台前端交互逻辑
-│   ├── whatsapp.html             # WTransor 工具栏与连接状态页面
-│   ├── whatsapp.css              # WTransor 工具栏样式
-│   └── whatsapp.js               # WTransor 工具栏与代理/语言设置交互
-└── tests/
-    └── domain-and-workflows.test.mjs # Node.js 单元与集成自动化测试套件
-```
+### 1. 原版 Etrady 界面、导航、录入流程与所见即所得单据预览
+- **直接 DOM `.document-paper` / `.packing-document-paper` 实时预览**：修复 `0.1.0` 中 `<iframe srcdoc>` 因 CSP 拦截内联样式导致黑白无排版、Seller/Buyer 纵向堆叠、表头挤压的问题；恢复原版直接 DOM 纸张渲染，实时预览与 PDF 输出像素级一致，支持缩放（默认 `72%` 完整显示 A4 宽度）与长表格多页自动分页（`thead { display: table-header-group }` 跨页重复表头）。
+- **精简行动优先的首页工作台（`工作台`）**：移除重复的运行模式大段说明与超大宣传横幅，顶部直接放置 7 类核心单据快速制单按钮与高频业务入口，配合 4 项紧凑 KPI 指标、最近业务单据、业务员日常跟进待办清单、订单推进阶段看板与客户跟进阶段看板。
+- **10 类外贸业务单据模板**：
+  1. `MOQ 报价单 (quotation-moq)`
+  2. `标准报价单 (quotation)`
+  3. `阶梯区间报价单 (quotation-tier)`
+  4. `形式发票 (Proforma Invoice, pi)`
+  5. `销售合同 (Sales Contract, contract)`
+  6. `商业发票 (Commercial Invoice, ci)`
+  7. `发票 (Invoice, inv)`
+  8. `装箱单 (Packing List, pl)`
+  9. `报关单预录草单 (customs)`
+  10. `报关委托授权书 (authorization)`
+- **20 套配色主题与 8 种单据语言**：内置 20 套专业配色主题（蓝+白、翡翠绿、深绿+金、酒红、靛蓝等）与 8 种单据语言（英文 `EN`、简体中文 `ZH`、西班牙语 `ES`、法语 `FR`、德语 `DE`、葡萄牙语 `PT`、俄语 `RU`、阿拉伯语 `AR`），支持双币种汇率折算参考总额、电子印章与 Incoterms® 2020 贸易保护条款。
+
+### 2. 企业多抬头主体、产品图片批量绑定、多币种阶梯价与数据备份
+- **多公司抬头主体（Letterheads）与企业 Logo**：支持维护多个国内/离岸公司抬头主体，自由上传或恢复企业 Logo，制单时一键切换卖方抬头与对应银行账户。
+- **产品图片、批量绑图与显示开关**：支持单品上传图片、同系列多 SKU 批量绑定同一张产品图（`批量绑定产品图` 面板），单据编辑器可随时勾选切换「显示产品图片 / 显示 HS 编码 / 显示 MOQ 列 / 显示电子印章 / 显示银行资料」。
+- **多币种三档价与数量区间阶梯价**：每个产品支持 USD / RMB 大客户价（Big）、常规批发价（Regular）、样品价（Sample）及自定义数量阶梯区间价（`1-99`、`100-499`、`500+`），制单修改数量时自动按区间跳档计价。
+- **CSV 产品导入与脱敏 JSON 备份/恢复**：支持批量导入 CSV 产品表，支持一键导出本机完整 JSON 数据备份（自动剔除 API 密钥）及从 JSON 备份恢复。
+
+### 3. 独立箱组、混装/拼箱（Mixed Cartons）与跨单据一致性校验
+- **同规格多箱与多 SKU 混装拼箱**：在「装箱数据录入」工作区支持「标准同规格整箱」与「多款 SKU 共装一箱（混装/拼箱）」两种模式，支持从当前业务单据一键拆分整箱与尾箱混装方案。
+- **横向 A4 装箱单 `rowspan` 合并渲染**：混装箱组在实时预览与导出的横向 A4 PDF 中自动使用 `rowspan` 合并箱号、箱数、单箱毛净重、外箱尺寸与体积单元格，清晰列出箱内各款 SKU 明细。
+- **严格校验**：自动校验每箱毛重 ≥ 净重、混装单品净重之和与外箱净重一致性、CBM 体积核算，以及装箱单各 SKU 总数与关联报价单/PI/发票数量的一致性。
+
+### 4. 内置 WTransor 0.1.9 WhatsApp 实时翻译工作区
+- **完整恢复 WTransor 0.1.9 自动翻译与草稿体验**：
+  - **收信与历史消息自动翻译**：通过 `MutationObserver` 与 `scanMessages` 自动翻译当前打开会话收到的外语消息及已加载历史消息，在消息气泡内直接注入 `.wtx-translation` 中文译文卡片，并内置 512 条历史译文缓存（`historyTranslations`）避免虚拟列表滚动重复请求。
+  - **客户语种自动识别**：草稿回复目标语言默认支持「跟随客户语言（自动识别 `auto`）」，结合当前会话最近消息与本地语种识别兜底自动匹配目标语种。
+  - **会话切换防串扰**：切换左侧 WhatsApp 聊天会话时自动递增 `generation` 取消未完成请求并关闭旧预览框。
+  - **发信前草稿翻译预览与 4 阶段 Lexical 回填**：支持在输入框按回车拦截或点击「翻译草稿 (`⌘⇧T` / `Ctrl+Shift+T`)」弹出 `#wtx-preview` 译文预览卡片，点击「替换输入内容」通过 4 阶段 Lexical 编辑器回填策略写入输入框，由用户核对后手动发送，**绝不自动发送消息**。
+  - **用户可控开关与手动划选翻译**：工具栏提供「自动收信翻译」快捷开关与「译所选消息」按钮；支持断网错误提示（`ERR_INTERNET_DISCONNECTED`）与本机代理配置（`http://127.0.0.1:7890` / `socks5://127.0.0.1:7891`）。
+  - **受控转入 Etrady**：提供「分析为询盘」与「保存到客户档案」按钮，仅在用户确认后将所选消息或当前可见对话转入主窗口。
+
+### 5. 升级版 AI 询盘工作台
+- **多来源读取与多商品表格提取**：支持读取 WTransor 传入的 WhatsApp 消息、粘贴文本、导入的邮件与常见附件（`.eml`、`.pdf`、`.docx`、`.xlsx`、`.csv`、`.html`、`.txt`），自动提取多行商品型号、规格与数量并关联本机产品库阶梯价。
+- **四类来源标签与多来源冲突一键裁决**：严格区分 `原文`、`公开资料`（按需抓取客户官网信息并附链接）、`模型引证`（含原文精确引文核验）与 `AI 推断`；当不同来源出现数量、贸易条款或邮箱冲突时高亮展示候选值按钮，点击即可一键采用。
+- **客户去重与一键转多商品报价单**：自动匹配本机客户库给出合并更新建议，逐项勾选确认后可保存客户与询盘档案，并一键生成带全部商品行的报价单草稿。
 
 ---
 
-## 可复现构建、测试与打包说明
+## 可复现构建与运行说明
 
 ### 环境要求
-- **Node.js**：`>= 22.x`（推荐 Node 22 / 26 LTS）
-- **npm**：`>= 10.x`
-- **操作系统**：macOS（Apple Silicon `arm64` / Intel `x64`）或 Windows 10/11（`x64`）
+- Node.js `>= 22.x`
+- npm `>= 10.x`
 
-### 1. 安装依赖
-
-```bash
-npm ci
-```
-
-### 2. 开发启动
+### 常用命令
 
 ```bash
+# 1. 安装依赖
+npm install
+
+# 2. 本地启动桌面端
 npm start
-```
 
-### 3. 运行自动化测试
-
-```bash
-# 1) 运行领域逻辑、本机存储、单据计算、附件解析（EML/DOCX/XLSX/PDF/HTML）、AI 提取与安全边界单元测试
+# 3. 运行自动化单元测试（领域计算、10类单据、20主题、8语言、混装校验、多商品提取、附件解析、安全存储）
 npm test
 
-# 2) 运行真实 Electron 桌面端到端验收测试（含离线 PDF 导出、附件 Worker 解析、AI 模型合并与 WTransor 断线报错验证）
+# 4. 运行 Electron 桌面端全流程实机冒烟测试（验证直接 DOM 预览布局、全部 PDF 导出与多页分页、混装装箱单、AI 询盘与 WTransor 自动翻译）
 npm run test:desktop
-```
 
-### 4. 构建安装包
-
-打包产物默认输出至 `release/` 目录：
-
-```bash
-# 构建 macOS 安装包（同时生成 Apple Silicon arm64 与 Intel x64 DMG）
+# 5. 构建 macOS 安装包（Apple Silicon arm64 + Intel x64 DMG）
 npm run pack:mac
 
-# 构建 Windows x64 NSIS 安装包（支持在 Windows 本机或 macOS 下交叉打包）
+# 6. 构建 Windows x64 安装包（NSIS EXE）
 npm run pack:win
 ```
 
-生成的安装包文件名格式：
-- macOS Apple Silicon：`release/Etrady-Public-0.1.0-mac-arm64.dmg`
-- macOS Intel：`release/Etrady-Public-0.1.0-mac-x64.dmg`
-- Windows x64：`release/Etrady-Public-0.1.0-win-x64.exe`
+### v0.2.0 安装包输出路径
+- macOS Apple Silicon (`arm64`): `release/Etrady-Public-0.2.0-mac-arm64.dmg`
+- macOS Intel (`x64`): `release/Etrady-Public-0.2.0-mac-x64.dmg`
+- Windows (`x64`): `release/Etrady-Public-0.2.0-win-x64.exe`
 
 ---
 
-## 示例配置与数据位置
-
-应用运行时数据默认保存在操作系统标准用户数据目录（与源码目录完全分离）：
-- **macOS**：`~/Library/Application Support/Etrady Public/`
-- **Windows**：`%APPDATA%\Etrady Public\`
-
-目录内包含：
-- `workspace.json`：本机卖方、客户、产品、询盘与单据数据（参考 [`examples/workspace.example.json`](./examples/workspace.example.json)）。也可在应用首页或设置页点击**「载入虚构演示数据」**一键生成虚构演示套件。
-- `preferences.json`：AI 模式、模型地址、WTransor 本机代理与目标语言配置（参考 [`examples/preferences.example.json`](./examples/preferences.example.json)）。在线模型 API Key 通过系统安全存储加密后再保存密文。
-- `Partitions/etrady-public-whatsapp/`：内置 WTransor 的独立 WhatsApp Web 会话目录。
-
----
-
-## 开源许可证
-
-本项目默认采用 [MIT License](./LICENSE)。详细的第三方依赖许可清单与许可证选型建议请参阅 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
+## 开源许可证与合规说明
+- 本项目建议使用 **MIT License** 开源发布（详见 [LICENSE](LICENSE)）。
+- 第三方运行时与开发依赖许可证清单详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- 示例模型与代理配置文件详见 [config/example-preferences.json](config/example-preferences.json)。

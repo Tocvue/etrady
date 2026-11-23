@@ -1,11 +1,86 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
-<title>WTransor · Etrady Public</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="whatsapp.css"></head>
-<body class="wa-body"><header class="wa-toolbar"><div class="wa-brand"><div class="monogram">W</div><strong>WTransor</strong></div>
-<div class="actions" id="wa-buttons"><button data-op="selected">译成中文</button><button data-op="draft">翻译草稿</button>
-<button data-op="inquiry" class="primary">分析为询盘</button><button data-op="customer">保存到客户档案</button><button id="wa-reload">重新加载</button><button id="wa-settings">代理 / 语言</button></div></header>
-<main class="wa-main"><section class="panel wa-card" id="wa-status"><h1>连接 WhatsApp Web</h1><p class="sub" id="wa-error">正在打开页面…</p><div class="actions wa-try"><button id="wa-retry" class="primary">重试</button><button id="wa-open-settings">代理设置</button></div></section></main>
-<dialog id="wa-dialog"><form method="dialog" class="stack"><h2>WhatsApp 代理与回复语言</h2><label class="label">本机代理<input id="wa-proxy" placeholder="留空跟随系统代理"></label><label class="label">草稿目标语言<select id="wa-target"></select></label>
-<p class="hint">用鼠标划选对话文字再分析或翻译。翻译草稿只替换输入框中的文字，由你检查并发送。</p>
-<div class="actions"><button value="cancel">关闭</button><button id="wa-save" class="primary" type="button">保存</button></div></form></dialog>
-<div id="status" role="status" hidden></div><script src="whatsapp.js" defer></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+  <title>WTransor · Etrady Public</title>
+  <link rel="stylesheet" href="whatsapp.css">
+</head>
+<body class="wa-body">
+  <header class="wa-toolbar">
+    <div class="wa-brand">
+      <div class="wa-dot">W</div>
+      <div class="wa-brand-text">
+        <strong>WTransor · WhatsApp 翻译工作区</strong>
+        <div class="wa-substatus">
+          <span id="wa-status-dot" class="wa-pill"></span>
+          <span id="wa-status-label">自动翻译未开启</span>
+        </div>
+      </div>
+    </div>
+    <div class="wa-actions" id="wa-buttons">
+      <label class="wa-quick-toggle" title="开启后自动翻译当前会话收到的外语消息（仅发送待译消息及最多3条上下文）">
+        <input type="checkbox" id="wa-auto-toggle">
+        <span>自动收信翻译</span>
+      </label>
+      <button type="button" data-op="draft" class="wa-btn primary">翻译草稿 <kbd id="wa-kbd">⌘⇧T</kbd></button>
+      <button type="button" data-op="selected" class="wa-btn">译所选消息</button>
+      <button type="button" data-op="inquiry" class="wa-btn accent">分析为询盘</button>
+      <button type="button" data-op="customer" class="wa-btn">保存到客户档案</button>
+      <button type="button" id="wa-reload" class="wa-btn icon" title="重新加载 WhatsApp Web">↻</button>
+      <button type="button" id="wa-settings" class="wa-btn" title="翻译与代理设置">⚙ 代理 / 翻译设置</button>
+    </div>
+  </header>
+
+  <main class="wa-main">
+    <section class="wa-card" id="wa-status">
+      <h1 id="wa-title">连接 WhatsApp Web</h1>
+      <p class="wa-desc" id="wa-error">正在打开 WhatsApp Web（隔离会话，不自动发送，不后台全量抓取通讯录）…</p>
+      <div class="wa-actions wa-try">
+        <button type="button" id="wa-retry" class="wa-btn primary">重新加载</button>
+        <button type="button" id="wa-open-settings" class="wa-btn">打开代理 / 翻译设置</button>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="wa-dialog">
+    <form method="dialog" class="wa-dialog-form">
+      <h2>WTransor 翻译与代理设置</h2>
+      <div class="wa-callout">
+        <strong>联网与隐私边界：</strong>开启自动翻译后，仅当前打开会话中待翻译的外语消息及最多 3 条上下文会发送至你在 Etrady 配置的 AI 模型。草稿翻译仅生成预览，确认替换后由你手动发送，绝不自动发送。
+      </div>
+      <label class="wa-toggle-row">
+        <span>启用 WTransor AI 翻译</span>
+        <input type="checkbox" id="wa-enabled">
+      </label>
+      <label class="wa-toggle-row">
+        <span>自动翻译收到的外语消息（含当前会话已加载历史消息）</span>
+        <input type="checkbox" id="wa-auto-incoming">
+      </label>
+      <label class="wa-toggle-row">
+        <span>自动翻译已发出的外语消息</span>
+        <input type="checkbox" id="wa-auto-outgoing">
+      </label>
+      <label class="wa-field">
+        <span>草稿回复目标语言</span>
+        <select id="wa-target">
+          <option value="auto">跟随客户语言（自动识别）</option>
+        </select>
+      </label>
+      <label class="wa-field">
+        <span>WhatsApp 本机网络代理（可选）</span>
+        <input id="wa-proxy" type="text" placeholder="留空跟随系统代理，如 http://127.0.0.1:7890 或 socks5://127.0.0.1:7891">
+      </label>
+      <p class="wa-hint">提示：如需更换 AI 服务商、模型或 API Key，请在 Etrady 主窗口左侧「AI 设置」中配置。</p>
+      <div class="wa-dialog-foot">
+        <button value="cancel" class="wa-btn">取消</button>
+        <button id="wa-save" class="wa-btn primary" type="button">保存设置</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="status" role="status" aria-live="polite" hidden></div>
+  <script src="whatsapp.js" defer></script>
+</body>
+</html>

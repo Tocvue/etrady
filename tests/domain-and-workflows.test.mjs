@@ -469,3 +469,239 @@ test("ModelConfig, safeStorage encryption, proxy normalization, and URL boundary
     /请先确认本次在线模型调用/
   );
 });
+
+
+test("v0.2.0 Original Etrady feature parity: 10 doc types, 20 themes, 8 languages, tier ranges, letterheads, batch image bind, CSV import, mixed-carton validation & JSON backup", () => {
+  const { renderPackingDocument, makeProductSvgDataUrl } = require("../src/document.cjs");
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "etrady-v020-parity-"));
+  const store = new Store(tempDir);
+
+  // 1. Multi-entity letterheads & custom logo
+  store.saveSeller({
+    id: "lh-main",
+    company: "Harborlight Industrial Demo Co., Ltd.",
+    zhName: "海光智造演示科技有限公司",
+    address: "188 Innovation Ave, Shenzhen",
+    bank: "Pacific Demo Bank",
+    account: "8000-001",
+    swift: "PCDBCNBS",
+    currency: "USD",
+  });
+  store.saveSeller({
+    id: "lh-hk",
+    company: "Northstar Pacific Trading Co., Limited",
+    zhName: "北辰远洋贸易（香港）有限公司",
+    address: "18 Harbour Road, Hong Kong",
+    bank: "Asia Trade Demo Bank",
+    account: "012-889-USD",
+    swift: "ATDBHKHH",
+    currency: "USD",
+  });
+  assert.equal(store.data.letterheads.length, 2);
+  store.selectLetterhead("lh-main");
+  assert.equal(store.data.seller.company, "Harborlight Industrial Demo Co., Ltd.");
+
+  // 2. CSV product import & batch image binding & quantity range pricing
+  const csvText = [
+    "SKU,Name,Spec,Unit,USD_Big,USD_Reg,USD_Sample,RMB_Big,RMB_Reg,RMB_Sample,HS Code,MOQ,Per Carton,Net Weight,Gross Weight,Length,Width,Height",
+    "TV-210,Aurora Smart Desk Lamp,Aluminum PD 18W,PCS,16.80,18.50,24.00,119,132,168,9405.42.00,100,10,0.80,0.92,48,36,32",
+    "TV-360,Magnetic Foldable Travel Lamp,2600mAh Rechargeable,PCS,11.40,12.80,16.50,81,91,118,9405.42.00,200,20,0.42,0.48,44,34,28",
+  ].join("\n");
+  const csvResult = store.importCsvProducts(csvText);
+  assert.equal(csvResult.imported, 2);
+  assert.equal(store.data.products.length, 2);
+
+  const svgImg = makeProductSvgDataUrl("TV-SERIES", "#1f4b99", "SHARED PHOTO");
+  const bindRes = store.batchBindProductImage({
+    productIds: store.data.products.map(p => p.id),
+    image: svgImg,
+  });
+  assert.equal(bindRes.count, 2);
+  assert.ok(store.data.products.every(p => p.image === svgImg));
+
+  // Update first product with quantity price ranges and test rangePriceFor
+  const p1 = store.putEntity("products", {
+    ...store.data.products[0],
+    priceRanges: [
+      { min: 1, max: 99, price: 24.0, currency: "USD" },
+      { min: 100, max: 499, price: 18.5, currency: "USD" },
+      { min: 500, max: null, price: 16.8, currency: "USD" },
+    ],
+    tierEnabled: true,
+  });
+  assert.equal(domain.rangePriceFor(p1, 50).price, 24.0);
+  assert.equal(domain.rangePriceFor(p1, 300).price, 18.5);
+  assert.equal(domain.rangePriceFor(p1, 600).price, 16.8);
+
+  // 3. Verify all 20 themes and 8 languages and 10 document types render properly
+  assert.equal(Object.keys(domain.themes).length, 20);
+  assert.equal(Object.keys(domain.languages).length, 8);
+
+  const customer = store.putEntity("customers", {
+    company: "Harbour Sends Pty Ltd",
+    contact: "Liam Carter",
+    email: "liam@harboursends.example",
+    country: "Australia",
+    address: "Unit 6, 48 Pier Street, Sydney",
+  });
+
+  const savedOrder = store.saveDocument({
+    customerId: customer.id,
+    date: "2026-11-23",
+    validUntil: "2026-12-08",
+    currency: "USD",
+    referenceCurrency: "RMB",
+    exchangeRate: 7.18,
+    language: "en",
+    theme: "emerald",
+    incoterm: "FOB",
+    namedPlace: "Shenzhen",
+    showImages: true,
+    showHsCode: true,
+    showMoq: true,
+    showStamp: true,
+    lines: [
+      { ...p1, productId: p1.id, quantity: 300, price: 18.5 },
+      { ...store.data.products[1], productId: store.data.products[1].id, quantity: 200, price: 12.8 },
+    ],
+  });
+
+  for (const docType of [
+    "quotation-moq",
+    "quotation",
+    "quotation-tier",
+    "pi",
+    "contract",
+    "ci",
+    "inv",
+    "pl",
+    "customs",
+    "authorization",
+  ]) {
+    const html = renderDocument(savedOrder, docType);
+    assert.match(html, /class="document-paper"/);
+    assert.match(html, /--doc:\s*#178061/); // emerald theme primary color applied
+  }
+
+  for (const lang of Object.keys(domain.languages)) {
+    const htmlLang = renderDocument({ ...savedOrder, language: lang }, "quotation");
+    assert.match(htmlLang, /Harbour Sends Pty Ltd/);
+  }
+
+  // 4. Standalone & Mixed-Carton Packing validation (rowspan merging + weight & SKU quantity consistency checks)
+  const validPacking = {
+    orderId: savedOrder.id,
+    number: "PL-20261123-01",
+    date: "2026-11-23",
+    shipTo: "Harbour Sends Pty Ltd",
+    groups: [
+      {
+        id: "g1",
+        cartonCount: 29,
+        length: 48,
+        width: 36,
+        height: 32,
+        netPerCarton: 8.0,
+        grossPerCarton: 9.2,
+        items: [{ sku: "TV-210", description: "Aurora Lamp", qtyPerCarton: 10, unitNetWeight: 0.8 }],
+      },
+      {
+        id: "g2",
+        cartonCount: 9,
+        length: 44,
+        width: 34,
+        height: 28,
+        netPerCarton: 8.4,
+        grossPerCarton: 9.6,
+        items: [{ sku: "TV-360", description: "Travel Lamp", qtyPerCarton: 20, unitNetWeight: 0.42 }],
+      },
+      {
+        id: "g3-mixed",
+        cartonCount: 1,
+        length: 54,
+        width: 40,
+        height: 36,
+        netPerCarton: 16.4,
+        grossPerCarton: 18.0,
+        items: [
+          { sku: "TV-210", description: "Aurora Lamp Tail", qtyPerCarton: 10, unitNetWeight: 0.8 },
+          { sku: "TV-360", description: "Travel Lamp Tail", qtyPerCarton: 20, unitNetWeight: 0.42 },
+        ],
+      },
+    ],
+  };
+  assert.deepEqual(domain.packingIssues(validPacking, savedOrder), []);
+  const packingHtml = renderPackingDocument(validPacking, store.data.seller);
+  assert.match(packingHtml, /rowspan="2"/);
+
+  // Trigger SKU quantity mismatch and gross < net weight validation errors
+  const badPacking = structuredClone(validPacking);
+  badPacking.groups[2].grossPerCarton = 12.0; // less than netPerCarton 16.4
+  badPacking.groups[2].items[0].qtyPerCarton = 5; // TV-210 total becomes 295 instead of 300
+  const badIssues = domain.packingIssues(badPacking, savedOrder);
+  assert.ok(badIssues.some(msg => msg.includes("不能小于每箱净重")));
+  assert.ok(badIssues.some(msg => msg.includes("与报价/发票数量（300）不一致")));
+
+  // 5. JSON backup & restore
+  const backupSnap = store.exportBackup();
+  assert.equal(backupSnap.version, "0.2.0");
+  assert.equal(backupSnap.products.length, 2);
+  const tempDir2 = fs.mkdtempSync(path.join(os.tmpdir(), "etrady-v020-restore-"));
+  const store2 = new Store(tempDir2);
+  store2.restoreBackup(backupSnap);
+  assert.equal(store2.data.products.length, 2);
+  assert.equal(store2.data.letterheads.length, 2);
+});
+
+test("v0.2.0 Multi-product AI inquiry extraction with conflict detection and WTransor 0.1.9 language detection", async () => {
+  const products = [
+    { sku: "TV-210", model: "TV-210", name: "Aurora Smart Desk Lamp" },
+    { sku: "TV-360", model: "TV-360", name: "Magnetic Foldable Travel Lamp" },
+    { sku: "TV-520", model: "TV-520", name: "RGB Studio Fill Light Bar" },
+  ];
+  const sources = [
+    {
+      kind: "whatsapp",
+      label: "WhatsApp 聊天",
+      text: [
+        "Company: Harbour Sends Pty Ltd",
+        "Contact: Liam Carter",
+        "Email: liam@harboursends.example",
+        "Incoterm: FOB Shenzhen",
+        "1) TV-210 | 300 PCS | Aurora Smart Desk Lamp, AU plug",
+        "2) TV-360 | 150 PCS | Magnetic Foldable Travel Lamp",
+        "3) TV-520 | 80 PCS | RGB Studio Fill Light Bar",
+      ].join("\n"),
+    },
+    {
+      kind: "attachment",
+      label: "RFQ_Rev2.eml",
+      text: [
+        "Company: Harbour Sends Pty Ltd",
+        "Email: procurement@harboursends.example",
+        "Incoterm: CIF Sydney",
+        "TV-210 x 500 PCS",
+      ].join("\n"),
+    },
+  ];
+  const extracted = locallyExtract(sources, products, []);
+  const distinctModels = new Set(extracted.items.map(i => i.model));
+  assert.equal(distinctModels.size, 3);
+  assert.equal(extracted.groups.incoterm.status, "conflict");
+  assert.equal(extracted.groups.email.status, "conflict");
+  assert.equal(extracted.groups.quantity.status, "conflict");
+
+  // WTransor 0.1.9 local language detection & auto-translation config
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "etrady-wtransor-test-"));
+  const model = new ModelConfig(tempDir, null);
+  assert.equal(model.status().autoIncoming, true);
+  assert.equal(model.status().autoOutgoing, true);
+  assert.equal(model.update({ target: "auto" }).target, "auto");
+
+  const esLang = await model.detectLanguage("Hola, necesitamos cotización para 300 lámparas");
+  assert.equal(esLang, "ES");
+  const ruLang = await model.detectLanguage("Здравствуйте, пришлите прайс-лист");
+  assert.equal(ruLang, "RU");
+  const zhLang = await model.detectLanguage("您好，请提供极光台灯的阶梯报价");
+  assert.equal(zhLang, "ZH");
+});

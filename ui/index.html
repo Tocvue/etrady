@@ -1,33 +1,1307 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; frame-src 'self' about:; img-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
-<title>Etrady Public</title>
-<link rel="stylesheet" href="style.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+  <title>Etrady 外贸智能工作台 · v0.2.0</title>
+  <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
-<aside class="sidebar">
-  <div class="brand"><div class="monogram">E</div><div><strong>Etrady</strong><span>PUBLIC DESKTOP</span></div></div>
-  <div class="nav-label">工作台</div>
-  <nav aria-label="主导航" id="navigation">
-    <button data-view="home" class="active"><span class="nav-icon">▦</span>概览</button>
-    <button data-view="inquiry"><span class="nav-icon">▤</span>询盘分析</button>
-    <button data-view="documents"><span class="nav-icon">▧</span>贸易单据</button>
-    <button data-view="customers"><span class="nav-icon">◎</span>客户资料</button>
-    <button data-view="products"><span class="nav-icon">◇</span>产品目录</button>
-  </nav>
-  <div class="nav-label tools-label">工具</div>
-  <button id="launch-wa" class="nav-button"><span class="nav-icon">◉</span>WTransor <span class="nav-tail">↗</span></button>
-  <button data-view="settings" class="nav-button"><span class="nav-icon">⚙</span>设置</button>
-  <div class="sidebar-foot"><span class="status-dot"></span> 数据保存在此设备</div>
-</aside>
-<div class="frame">
-  <header class="topbar"><span id="crumb">工作台 / 概览</span><button type="button" class="quiet" data-view="settings">企业与模型设置</button></header>
-  <main id="app" tabindex="-1"></main>
-</div>
-<div id="status" role="status" aria-live="polite" hidden></div>
-<script src="app.js" defer></script>
+  <div id="app" class="app-shell">
+    <!-- Left Sidebar (Restored Original Etrady Navy Sidebar) -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-logo"><img src="./assets/etrady-logo.png" alt="Etrady" /></div>
+        <div class="brand-text">
+          <div class="brand-title">Etrady</div>
+          <div class="brand-subtitle">单机智能外贸工作台 · v0.2.0</div>
+        </div>
+      </div>
+
+      <div class="sidebar-quick-actions">
+        <button id="quickNewDocBtn" type="button" class="btn btn-primary btn-block">＋ 新建报价单</button>
+        <div class="sidebar-quick-row">
+          <button id="quickInquiryBtn" type="button" class="btn btn-ghost btn-sm">✦ AI 询盘提取</button>
+          <button id="quickWhatsappBtn" type="button" class="btn btn-whatsapp btn-sm">💬 WTransor</button>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-group">
+          <div class="nav-group-title">核心业务</div>
+          <button type="button" class="nav-item active" data-view="dashboard">
+            <span class="nav-icon">📊</span>
+            <span class="nav-label">工作台</span>
+          </button>
+          <button type="button" class="nav-item" data-view="order">
+            <span class="nav-icon">📄</span>
+            <span class="nav-label">外贸业务单据</span>
+          </button>
+          <button type="button" class="nav-item" data-view="inquiry">
+            <span class="nav-icon">✦</span>
+            <span class="nav-label">AI 询盘工作台</span>
+            <span id="navInquiryBadge" class="nav-badge">0</span>
+          </button>
+          <button type="button" class="nav-item" data-view="packing">
+            <span class="nav-icon">📦</span>
+            <span class="nav-label">装箱数据录入</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-group-title">基础资料库</div>
+          <button type="button" class="nav-item" data-view="customers">
+            <span class="nav-icon">👥</span>
+            <span class="nav-label">客户库</span>
+            <span id="navCustomersBadge" class="nav-badge">0</span>
+          </button>
+          <button type="button" class="nav-item" data-view="products">
+            <span class="nav-icon">🏷️</span>
+            <span class="nav-label">产品库</span>
+            <span id="navProductsBadge" class="nav-badge">0</span>
+          </button>
+          <button type="button" class="nav-item" data-view="history">
+            <span class="nav-icon">🗂️</span>
+            <span class="nav-label">历史单据</span>
+            <span id="navHistoryBadge" class="nav-badge">0</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-group-title">系统与配置</div>
+          <button type="button" class="nav-item" data-view="profile">
+            <span class="nav-icon">👤</span>
+            <span class="nav-label">个人资料</span>
+          </button>
+          <button type="button" class="nav-item" data-view="settings">
+            <span class="nav-icon">🏢</span>
+            <span class="nav-label">企业设置</span>
+          </button>
+          <button type="button" class="nav-item" data-view="ai">
+            <span class="nav-icon">⚙️</span>
+            <span class="nav-label">AI 与翻译设置</span>
+          </button>
+        </div>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-card" data-view-jump="profile">
+          <div id="sidebarUserAvatar" class="user-avatar">A</div>
+          <div class="user-info">
+            <div id="sidebarUserName" class="user-name">Alex Rivera</div>
+            <div id="sidebarUserRole" class="user-role">Regional Sales Director</div>
+          </div>
+        </div>
+        <div class="sidebar-status-row">
+          <span class="status-pill is-local" title="客户、产品、询盘与单据全部保存在本机 SQLite 数据库">本机存储</span>
+          <span id="sidebarAiModeBadge" class="status-pill" title="当前 AI 分析与翻译模式">本地规则</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <div class="main-wrapper">
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1 id="topbarTitle" class="topbar-title">工作台</h1>
+          <span id="topbarSubtitle" class="topbar-subtitle">制单快捷入口、今日跟进待办与订单推进看板</span>
+        </div>
+        <div class="topbar-right">
+          <button id="topBackupBtn" type="button" class="btn btn-outline btn-sm">⬇ 导出备份 JSON</button>
+          <button id="topRestoreBtn" type="button" class="btn btn-outline btn-sm">⬆ 恢复备份</button>
+          <button id="topWhatsappBtn" type="button" class="btn btn-whatsapp btn-sm">💬 打开 WhatsApp 翻译工作区</button>
+          <button id="topNewDocBtn" type="button" class="btn btn-primary btn-sm">＋ 新建业务单据</button>
+        </div>
+      </header>
+
+      <main class="main-content">
+        <!-- 1. VIEW: DASHBOARD (Action-first, no oversized promotional banner) -->
+        <section id="view-dashboard" class="view-section active">
+          <!-- Compact Top Action Bar: Document Creation & Core Business Operations First -->
+          <div class="dash-action-bar">
+            <div class="dash-action-group">
+              <span class="dash-action-label">快速制单：</span>
+              <button type="button" class="btn btn-primary btn-sm" data-quick-doc="quotation">📄 标准报价单</button>
+              <button type="button" class="btn btn-outline btn-sm" data-quick-doc="quotation-moq">📄 MOQ 三档报价单</button>
+              <button type="button" class="btn btn-outline btn-sm" data-quick-doc="quotation-tier">📄 阶梯区间报价单</button>
+              <button type="button" class="btn btn-outline btn-sm" data-quick-doc="pi">🧾 形式发票 (PI)</button>
+              <button type="button" class="btn btn-outline btn-sm" data-quick-doc="contract">📑 销售合同 (SC)</button>
+              <button type="button" class="btn btn-outline btn-sm" data-quick-doc="ci">💵 商业发票 (CI)</button>
+              <button type="button" class="btn btn-outline btn-sm" data-quick-doc="pl">📦 装箱单 (PL)</button>
+            </div>
+            <div class="dash-action-group">
+              <button type="button" class="btn btn-secondary btn-sm" data-view-jump="inquiry">✦ AI 询盘提取</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-view-jump="packing">📦 独立混装录入</button>
+              <button type="button" class="btn btn-outline btn-sm" data-view-jump="customers">＋ 客户档案</button>
+              <button type="button" class="btn btn-outline btn-sm" data-view-jump="products">＋ 产品 SKU</button>
+            </div>
+          </div>
+
+          <!-- 4 Compact KPI Stats -->
+          <div class="stats-grid">
+            <div class="stat-card" data-view-jump="history">
+              <div class="stat-icon blue">📄</div>
+              <div class="stat-content">
+                <div class="stat-label">本机业务单据</div>
+                <div id="statTotalOrders" class="stat-value">0</div>
+                <div id="statOrdersSub" class="stat-sub">报价 / PI / 合同 / 发票 / 装箱单</div>
+              </div>
+            </div>
+            <div class="stat-card" data-view-jump="history">
+              <div class="stat-icon green">💰</div>
+              <div class="stat-content">
+                <div class="stat-label">累计单据金额 (USD 折算)</div>
+                <div id="statTotalAmount" class="stat-value">$0.00</div>
+                <div id="statAmountSub" class="stat-sub">含已保存的报价与合同单据</div>
+              </div>
+            </div>
+            <div class="stat-card" data-view-jump="customers">
+              <div class="stat-icon orange">👥</div>
+              <div class="stat-content">
+                <div class="stat-label">客户档案 & 待跟进</div>
+                <div id="statTotalCustomers" class="stat-value">0</div>
+                <div id="statCustomersSub" class="stat-sub">0 家重点跟进客户</div>
+              </div>
+            </div>
+            <div class="stat-card" data-view-jump="inquiry">
+              <div class="stat-icon purple">✦</div>
+              <div class="stat-content">
+                <div class="stat-label">询盘记录 & 产品库</div>
+                <div id="statTotalProducts" class="stat-value">0</div>
+                <div id="statProductsSub" class="stat-sub">0 条询盘草稿</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Two-column Main Workspace: Recent Orders & Follow-up Todo List -->
+          <div class="dashboard-two-col">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">最近业务单据</h2>
+                  <p class="card-subtitle">点击单据直接载入编辑器继续修改、切换单据类型或导出 PDF</p>
+                </div>
+                <button type="button" class="btn btn-outline btn-sm" data-view-jump="history">查看全部历史</button>
+              </div>
+              <div id="dashboardRecentOrders" class="recent-orders-list"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">跟进待办清单</h2>
+                  <p class="card-subtitle">业务员日常报价、寄样、催定金与出货提醒</p>
+                </div>
+              </div>
+              <form id="todoAddForm" class="todo-add-bar">
+                <input id="todoInput" type="text" class="form-input" placeholder="新增待办事项（如：周五前向 Harbour Sends 确认欧规插头）..." />
+                <input id="todoDueDate" type="date" class="form-input todo-date-input" />
+                <button type="submit" class="btn btn-primary btn-sm">添加</button>
+              </form>
+              <div id="dashboardTodoList" class="todo-list"></div>
+            </div>
+          </div>
+
+          <!-- CRM & Order Pipeline Boards -->
+          <div class="dashboard-two-col">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">订单推进阶段看板</h2>
+                  <p class="card-subtitle">按草稿 / 已发送 / 生产备货 / 已完结统计单据流转</p>
+                </div>
+              </div>
+              <div id="dashboardOrderPipeline" class="pipeline-grid"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">客户跟进阶段分布</h2>
+                  <p class="card-subtitle">按新询盘 / 报价沟通 / 样品评估 / 成交复购管理客户</p>
+                </div>
+                <button type="button" class="btn btn-outline btn-sm" data-view-jump="customers">管理客户跟进</button>
+              </div>
+              <div id="dashboardCustomerPipeline" class="pipeline-grid"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. VIEW: ORDER & DOCUMENT WORKSPACE (Restored Original Etrady Split Editor + Direct DOM Paper Preview) -->
+        <section id="view-order" class="view-section">
+          <!-- Top Document Type Switcher Bar (10 Document Types) -->
+          <div class="doc-toolbar-card">
+            <div class="doc-type-tabs" id="docTypeTabs">
+              <button type="button" class="doc-type-tab" data-doc-type="quotation-moq">MOQ 报价单</button>
+              <button type="button" class="doc-type-tab active" data-doc-type="quotation">标准报价单</button>
+              <button type="button" class="doc-type-tab" data-doc-type="quotation-tier">阶梯区间报价</button>
+              <button type="button" class="doc-type-tab" data-doc-type="pi">形式发票 (PI)</button>
+              <button type="button" class="doc-type-tab" data-doc-type="contract">销售合同 (SC)</button>
+              <button type="button" class="doc-type-tab" data-doc-type="ci">商业发票 (CI)</button>
+              <button type="button" class="doc-type-tab" data-doc-type="inv">发票 (INV)</button>
+              <button type="button" class="doc-type-tab" data-doc-type="pl">装箱单 (PL)</button>
+              <button type="button" class="doc-type-tab" data-doc-type="customs">报关草单</button>
+              <button type="button" class="doc-type-tab" data-doc-type="authorization">授权书</button>
+            </div>
+            <div class="doc-toolbar-actions">
+              <button id="orderResetBtn" type="button" class="btn btn-outline btn-sm">＋ 新建空白单</button>
+              <button id="orderLoadDemoBtn" type="button" class="btn btn-outline btn-sm">载入示例单据</button>
+              <button id="orderLoadLongTableBtn" type="button" class="btn btn-outline btn-sm" title="生成 26 行商品明細以验证多页 PDF 自动分页">载入长表格分页样本</button>
+              <button id="orderSyncToPackingBtn" type="button" class="btn btn-secondary btn-sm">⇄ 同步到独立装箱单</button>
+              <button id="orderSaveBtn" type="button" class="btn btn-primary btn-sm">💾 保存单据</button>
+              <button id="orderExportPdfBtn" type="button" class="btn btn-accent btn-sm">🖨 导出 PDF</button>
+            </div>
+          </div>
+
+          <div class="workspace-split">
+            <!-- Left Form Panel -->
+            <div class="editor-panel">
+              <!-- Card 1: Document Appearance, Language, Theme, Letterhead & Display Options -->
+              <div class="card editor-card">
+                <div class="card-header">
+                  <h3 class="card-title">1. 单据抬头、主题配色与显示选项</h3>
+                  <span id="orderStatusChip" class="badge badge-blue">草稿</span>
+                </div>
+                <div class="form-grid-3">
+                  <div class="form-group">
+                    <label>抬头主体 (Seller)</label>
+                    <select id="orderLetterheadSelect" class="form-select"></select>
+                  </div>
+                  <div class="form-group">
+                    <label>单据语言 (8 语种)</label>
+                    <select id="orderLanguageSelect" class="form-select"></select>
+                  </div>
+                  <div class="form-group">
+                    <label>配色主题 (20 套)</label>
+                    <select id="orderThemeSelect" class="form-select"></select>
+                  </div>
+                </div>
+
+                <div class="form-grid-4">
+                  <div class="form-group">
+                    <label>单据编号</label>
+                    <input id="orderDocNo" type="text" class="form-input" placeholder="ET-2026-0108" />
+                  </div>
+                  <div class="form-group">
+                    <label>单据日期</label>
+                    <input id="orderDate" type="date" class="form-input" />
+                  </div>
+                  <div class="form-group">
+                    <label>有效期至</label>
+                    <input id="orderValidUntil" type="date" class="form-input" />
+                  </div>
+                  <div class="form-group">
+                    <label>单据进度状态</label>
+                    <select id="orderStageSelect" class="form-select">
+                      <option value="draft">草稿 (Draft)</option>
+                      <option value="sent">已发客户 (Sent)</option>
+                      <option value="production">生产/备货 (Production)</option>
+                      <option value="completed">已完结 (Completed)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="display-toggles-bar">
+                  <label class="checkbox-pill"><input id="toggleShowImages" type="checkbox" checked /> 显示产品图片</label>
+                  <label class="checkbox-pill"><input id="toggleShowHsCode" type="checkbox" checked /> 显示 HS 编码</label>
+                  <label class="checkbox-pill"><input id="toggleShowMoq" type="checkbox" checked /> 显示 MOQ 列</label>
+                  <label class="checkbox-pill"><input id="toggleShowStamp" type="checkbox" checked /> 显示电子印章与签名</label>
+                  <label class="checkbox-pill"><input id="toggleShowBank" type="checkbox" checked /> 显示收款银行资料</label>
+                </div>
+              </div>
+
+              <!-- Card 2: Customer & Trade Terms -->
+              <div class="card editor-card">
+                <div class="card-header">
+                  <h3 class="card-title">2. 买方客户 (Buyer) 与贸易条款</h3>
+                  <div class="card-header-actions">
+                    <select id="orderCustomerPicker" class="form-select form-select-sm">
+                      <option value="">— 从客户库快速带入 —</option>
+                    </select>
+                    <button id="orderSaveCustomerBtn" type="button" class="btn btn-outline btn-xs">存为新客户</button>
+                  </div>
+                </div>
+                <div class="form-grid-3">
+                  <div class="form-group">
+                    <label>客户公司名称</label>
+                    <input id="buyerCompany" type="text" class="form-input" placeholder="Harbour Sends Pty Ltd" />
+                  </div>
+                  <div class="form-group">
+                    <label>联系人</label>
+                    <input id="buyerContact" type="text" class="form-input" placeholder="Liam Carter" />
+                  </div>
+                  <div class="form-group">
+                    <label>国家 / 地区</label>
+                    <input id="buyerCountry" type="text" class="form-input" placeholder="Australia" />
+                  </div>
+                  <div class="form-group">
+                    <label>电子邮箱</label>
+                    <input id="buyerEmail" type="text" class="form-input" placeholder="liam@harboursends.example" />
+                  </div>
+                  <div class="form-group">
+                    <label>电话 / WhatsApp</label>
+                    <input id="buyerPhone" type="text" class="form-input" placeholder="+61 2 8000 4921" />
+                  </div>
+                  <div class="form-group">
+                    <label>客户网址</label>
+                    <input id="buyerWebsite" type="text" class="form-input" placeholder="https://harboursends.example" />
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label>买方地址</label>
+                  <input id="buyerAddress" type="text" class="form-input" placeholder="Unit 6, 48 Pier Street, Sydney NSW" />
+                </div>
+
+                <div class="form-grid-4">
+                  <div class="form-group">
+                    <label>结算币种</label>
+                    <select id="orderCurrency" class="form-select">
+                      <option value="USD">USD ($)</option>
+                      <option value="RMB">RMB (¥)</option>
+                      <option value="EUR">EUR (€)</option>
+                      <option value="GBP">GBP (£)</option>
+                      <option value="AUD">AUD (A$)</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label>价格档位策略</label>
+                    <select id="orderPriceTier" class="form-select">
+                      <option value="range">按数量区间自动跳档</option>
+                      <option value="big">大客户价 (Big Tier)</option>
+                      <option value="regular">常规批发价 (Regular)</option>
+                      <option value="sample">样品价 (Sample)</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label>双币折算参考币种</label>
+                    <select id="orderRefCurrency" class="form-select">
+                      <option value="">不显示双币折算</option>
+                      <option value="RMB">同时折算 RMB (¥)</option>
+                      <option value="USD">同时折算 USD ($)</option>
+                      <option value="EUR">同时折算 EUR (€)</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label>折算汇率</label>
+                    <input id="orderExchangeRate" type="number" step="0.0001" class="form-input" value="7.18" />
+                  </div>
+                </div>
+
+                <div class="form-grid-4">
+                  <div class="form-group">
+                    <label>贸易术语 (Incoterms® 2020)</label>
+                    <select id="orderIncoterm" class="form-select">
+                      <option value="FOB">FOB</option>
+                      <option value="EXW">EXW</option>
+                      <option value="CIF">CIF</option>
+                      <option value="CFR">CFR</option>
+                      <option value="DDP">DDP</option>
+                      <option value="DAP">DAP</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label>起运港 / 交货地</label>
+                    <input id="orderPortOfLoading" type="text" class="form-input" placeholder="Shenzhen / Ningbo" />
+                  </div>
+                  <div class="form-group">
+                    <label>目的港</label>
+                    <input id="orderPortOfDestination" type="text" class="form-input" placeholder="Sydney, Australia" />
+                  </div>
+                  <div class="form-group">
+                    <label>交货期 (Lead Time)</label>
+                    <input id="orderLeadTime" type="text" class="form-input" placeholder="18-22 working days" />
+                  </div>
+                </div>
+
+                <div class="form-grid-2">
+                  <div class="form-group">
+                    <label>付款方式 (Payment Terms)</label>
+                    <input id="orderPaymentTerms" type="text" class="form-input" placeholder="30% T/T deposit, 70% before shipment" />
+                  </div>
+                  <div class="form-group">
+                    <label>质保与包装说明</label>
+                    <input id="orderWarranty" type="text" class="form-input" placeholder="12 months limited warranty, export master cartons" />
+                  </div>
+                </div>
+              </div>
+
+              <!-- Card 3: Order Line Items & Multi-currency Tier / Quantity Range Pricing -->
+              <div class="card editor-card">
+                <div class="card-header">
+                  <div>
+                    <h3 class="card-title">3. 商品明细、图片、阶梯价与装箱规格</h3>
+                    <p class="card-subtitle">支持从产品库检索添加、上传单品图片、配置多数量区间价及自动核算毛净重体积</p>
+                  </div>
+                  <div class="card-header-actions">
+                    <select id="orderProductPicker" class="form-select form-select-sm">
+                      <option value="">＋ 从产品库选择添加 SKU...</option>
+                    </select>
+                    <button id="orderAddCustomItemBtn" type="button" class="btn btn-primary btn-xs">＋ 新增空白行</button>
+                  </div>
+                </div>
+
+                <div id="orderItemsContainer" class="order-items-list"></div>
+
+                <!-- Fees & Totals Summary Bar -->
+                <div class="order-fees-grid">
+                  <div class="form-group">
+                    <label>运费 (Freight)</label>
+                    <input id="orderFreight" type="number" step="0.01" class="form-input" value="0" />
+                  </div>
+                  <div class="form-group">
+                    <label>保险费 (Insurance)</label>
+                    <input id="orderInsurance" type="number" step="0.01" class="form-input" value="0" />
+                  </div>
+                  <div class="form-group">
+                    <label>其他费用 (Other Fee)</label>
+                    <input id="orderOtherFee" type="number" step="0.01" class="form-input" value="0" />
+                  </div>
+                  <div class="form-group">
+                    <label>折扣减免 (Discount)</label>
+                    <input id="orderDiscount" type="number" step="0.01" class="form-input" value="0" />
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label>单据备注与附加条款 (Remarks & Commercial Clauses)</label>
+                  <textarea id="orderNotes" rows="2" class="form-textarea" placeholder="可填写样品说明、认证标准、唛头要求或附加合同条款..."></textarea>
+                </div>
+
+                <!-- Validation Banner for Price / Weight / Mixed-Carton Consistency -->
+                <div id="orderValidationBox" class="validation-box"></div>
+              </div>
+            </div>
+
+            <!-- Right Live Preview Panel (Restored Direct DOM .document-paper) -->
+            <div class="preview-panel">
+              <div class="preview-toolbar">
+                <div class="preview-toolbar-left">
+                  <span class="preview-status-dot"></span>
+                  <span id="previewMetaLabel" class="preview-toolbar-title">实时仿真单据预览 (所见即所得 A4 排版)</span>
+                </div>
+                <div class="preview-toolbar-right">
+                  <button id="previewZoomOutBtn" type="button" class="btn btn-ghost btn-xs">－</button>
+                  <span id="previewZoomValue" class="preview-zoom-label">72%</span>
+                  <button id="previewZoomInBtn" type="button" class="btn btn-ghost btn-xs">＋</button>
+                  <button id="previewExportPdfBtn" type="button" class="btn btn-accent btn-xs">导出 PDF</button>
+                </div>
+              </div>
+              <div id="paperStage" class="paper-stage">
+                <article id="documentPaper" class="document-paper"></article>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. VIEW: UPGRADED AI INQUIRY WORKBENCH -->
+        <section id="view-inquiry" class="view-section">
+          <div class="card inquiry-header-card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">✦ AI 询盘工作台（多来源提取、冲突核对、公开资料补充与转报价）</h2>
+                <p class="card-subtitle">支持 WhatsApp 选中消息、粘贴邮件/聊天、导入附件 (.eml/.pdf/.docx/.xlsx/.csv/.html) 及按需读取客户公开网页；区分「原文 / 公开资料 / 模型引证 / AI 推断」四类来源。</p>
+              </div>
+              <div class="card-header-actions">
+                <button id="inquiryLoadSimpleDemoBtn" type="button" class="btn btn-outline btn-sm">载入单商品示例</button>
+                <button id="inquiryLoadMultiConflictDemoBtn" type="button" class="btn btn-secondary btn-sm">载入多商品+冲突演示样本</button>
+                <button id="inquiryImportFilesBtn" type="button" class="btn btn-outline btn-sm">📎 导入邮件/附件</button>
+                <button id="inquiryAnalyzeBtn" type="button" class="btn btn-primary btn-sm">⚡ 开始智能提取</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="inquiry-workspace-grid">
+            <!-- Left Column: Multi-source Input & Attachments -->
+            <div class="inquiry-input-col">
+              <div class="card">
+                <div class="card-header">
+                  <h3 class="card-title">1. 询盘原文、聊天摘录与附件来源</h3>
+                  <span id="inquiryModeBadge" class="badge badge-blue">默认本地提取</span>
+                </div>
+
+                <div class="form-group">
+                  <label>粘贴客户 WhatsApp 消息 / 邮件正文 / 采购需求</label>
+                  <textarea id="inquiryRawText" rows="8" class="form-textarea" placeholder="粘贴客户发来的询盘内容，或从内置 WTransor 聊天窗口勾选消息点击「分析为询盘」自动带入..."></textarea>
+                </div>
+
+                <div class="form-group">
+                  <div class="label-row">
+                    <label>客户官网 / 公开企业页面（可选，用户触发时按需抓取补充）</label>
+                    <button id="inquiryFetchWebBtn" type="button" class="btn btn-outline btn-xs">🌐 补充公开企业资料</button>
+                  </div>
+                  <input id="inquiryWebsiteUrl" type="text" class="form-input" placeholder="https://harboursends.example 或留空自动从原文识别网址" />
+                </div>
+
+                <div class="form-group">
+                  <div class="label-row">
+                    <label>已导入附件与外部来源 (<span id="inquirySourceCount">0</span>)</label>
+                    <button id="inquiryClearSourcesBtn" type="button" class="btn btn-ghost btn-xs">清空来源</button>
+                  </div>
+                  <div id="inquirySourcesList" class="inquiry-sources-list"></div>
+                </div>
+              </div>
+
+              <!-- Source Legend & Privacy Notice -->
+              <div class="card">
+                <div class="card-header">
+                  <h3 class="card-title">来源标签说明与数据边界</h3>
+                </div>
+                <div class="source-legend-grid">
+                  <div class="legend-item"><span class="src-badge src-raw">原文</span> 直接提取自客户消息、邮件或导入附件</div>
+                  <div class="legend-item"><span class="src-badge src-public">公开资料</span> 提取自客户提供的官网页面或企业公开信息</div>
+                  <div class="legend-item"><span class="src-badge src-model">模型引证</span> 在线/本地大模型结合原文给出的有据提取</div>
+                  <div class="legend-item"><span class="src-badge src-inferred">AI 推断</span> 根据型号/数量/上下文推断的建议值，需人工确认</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right Column: Extracted Fields, Multi-product Table, Conflicts, Deduplication & Convert to Quote -->
+            <div class="inquiry-result-col">
+              <!-- Customer Deduplication Banner -->
+              <div id="inquiryDedupeBox" class="dedupe-box hidden"></div>
+
+              <!-- Field-by-field Extraction & Source Verification -->
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <h3 class="card-title">2. 提取字段核对与来源标注（逐项勾选确认）</h3>
+                    <p class="card-subtitle">可手工修订任意字段；存在多来源冲突时点击候选值即可一键采用</p>
+                  </div>
+                  <div class="card-header-actions">
+                    <button id="inquiryCheckAllBtn" type="button" class="btn btn-outline btn-xs">☑ 全部确认</button>
+                  </div>
+                </div>
+                <div id="inquiryFieldsGrid" class="inquiry-fields-grid"></div>
+              </div>
+
+              <!-- Multi-Product Inquiry Items Table -->
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <h3 class="card-title">3. 识别到的询盘商品明细（支持多型号匹配本机产品库）</h3>
+                    <p class="card-subtitle">自动关联产品库 SKU 与阶梯报价，转报价单时将携带全部商品行</p>
+                  </div>
+                  <button id="inquiryAddItemBtn" type="button" class="btn btn-outline btn-xs">＋ 添加商品行</button>
+                </div>
+                <div id="inquiryItemsTableWrap" class="table-responsive"></div>
+              </div>
+
+              <!-- Conflicts, Missing Fields & Reply Draft -->
+              <div class="card">
+                <div class="card-header">
+                  <h3 class="card-title">4. 冲突提示、待确认问题与建议回复草稿</h3>
+                </div>
+                <div class="inquiry-bottom-split">
+                  <div>
+                    <h4 class="sub-heading">缺失项与待向客户确认问题</h4>
+                    <div id="inquiryMissingList" class="chip-list"></div>
+                    <div id="inquiryQuestionsList" class="questions-list"></div>
+                  </div>
+                  <div>
+                    <div class="label-row">
+                      <h4 class="sub-heading">建议外贸回复草稿（可复制到 WTransor 草稿框）</h4>
+                      <button id="inquiryCopyReplyBtn" type="button" class="btn btn-outline btn-xs">复制回复</button>
+                    </div>
+                    <textarea id="inquiryReplyDraft" rows="5" class="form-textarea"></textarea>
+                  </div>
+                </div>
+
+                <div class="inquiry-confirm-footer">
+                  <button id="inquirySaveOnlyBtn" type="button" class="btn btn-secondary">💾 确认保存客户与询盘档案</button>
+                  <button id="inquiryConvertToQuoteBtn" type="button" class="btn btn-primary">🚀 确认保存并一键生成报价单草稿</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. VIEW: STANDALONE & MIXED-CARTON PACKING WORKSPACE (Restored Original Etrady view-packing) -->
+        <section id="view-packing" class="view-section">
+          <div class="doc-toolbar-card">
+            <div>
+              <h2 class="card-title">📦 独立装箱单与混装/拼箱数据录入 (Carton Groups & Mixed Cartons)</h2>
+              <p class="card-subtitle">支持「同规格多箱」与「一箱混装多款 SKU (拼箱)」两种模式，实时校验毛重/净重/CBM 及与当前业务单据的 SKU 总数一致性</p>
+            </div>
+            <div class="doc-toolbar-actions">
+              <button id="packingSyncFromOrderBtn" type="button" class="btn btn-secondary btn-sm">⇄ 从当前业务单据带入商品</button>
+              <button id="packingAddRegularGroupBtn" type="button" class="btn btn-outline btn-sm">＋ 新增同规格箱组</button>
+              <button id="packingAddMixedGroupBtn" type="button" class="btn btn-outline btn-sm">＋ 新增混装/拼箱组</button>
+              <button id="packingSaveBtn" type="button" class="btn btn-primary btn-sm">💾 保存装箱方案</button>
+              <button id="packingExportPdfBtn" type="button" class="btn btn-accent btn-sm">🖨 导出横向装箱单 PDF</button>
+            </div>
+          </div>
+
+          <div class="workspace-split">
+            <div class="editor-panel">
+              <div class="card editor-card">
+                <div class="card-header">
+                  <h3 class="card-title">1. 装箱单抬头与运输信息</h3>
+                </div>
+                <div class="form-grid-4">
+                  <div class="form-group">
+                    <label>装箱单号 (PL No.)</label>
+                    <input id="packingDocNo" type="text" class="form-input" placeholder="PL-2026-0108" />
+                  </div>
+                  <div class="form-group">
+                    <label>关联发票/合同号</label>
+                    <input id="packingInvoiceNo" type="text" class="form-input" placeholder="CI-2026-0108" />
+                  </div>
+                  <div class="form-group">
+                    <label>日期</label>
+                    <input id="packingDate" type="date" class="form-input" />
+                  </div>
+                  <div class="form-group">
+                    <label>买方客户</label>
+                    <input id="packingBuyerCompany" type="text" class="form-input" placeholder="Harbour Sends Pty Ltd" />
+                  </div>
+                </div>
+                <div class="form-grid-3">
+                  <div class="form-group">
+                    <label>起运港 (Port of Loading)</label>
+                    <input id="packingFromPort" type="text" class="form-input" placeholder="Shenzhen, China" />
+                  </div>
+                  <div class="form-group">
+                    <label>目的港 (Destination)</label>
+                    <input id="packingToPort" type="text" class="form-input" placeholder="Sydney, Australia" />
+                  </div>
+                  <div class="form-group">
+                    <label>船名航次 / 提单备注</label>
+                    <input id="packingVessel" type="text" class="form-input" placeholder="Ocean Express V.2604" />
+                  </div>
+                </div>
+              </div>
+
+              <!-- Carton Groups List -->
+              <div class="card editor-card">
+                <div class="card-header">
+                  <h3 class="card-title">2. 箱组与混装明细录入</h3>
+                  <span id="packingSummaryBadge" class="badge badge-blue">0 箱 · 0 PCS · 0.000 CBM</span>
+                </div>
+                <div id="packingGroupsContainer" class="packing-groups-list"></div>
+                <div id="packingValidationBox" class="validation-box"></div>
+              </div>
+            </div>
+
+            <!-- Right Live Preview for Landscape Packing List -->
+            <div class="preview-panel">
+              <div class="preview-toolbar">
+                <div class="preview-toolbar-left">
+                  <span class="preview-status-dot"></span>
+                  <span class="preview-toolbar-title">横向 A4 装箱单实时预览（含混装合并单元格 Rowspan）</span>
+                </div>
+                <div class="preview-toolbar-right">
+                  <button id="packingPreviewExportBtn" type="button" class="btn btn-accent btn-xs">导出横向 PDF</button>
+                </div>
+              </div>
+              <div class="paper-stage">
+                <article id="packingInlineDocumentPaper" class="packing-document-paper"></article>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. VIEW: CUSTOMERS LIBRARY & CRM FOLLOW-UP -->
+        <section id="view-customers" class="view-section">
+          <div class="library-layout">
+            <div class="card library-list-card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">👥 客户档案库与跟进管理</h2>
+                  <p class="card-subtitle">全本机存储客户联系方式、跟进阶段、下次跟进日期与历史互动时间轴</p>
+                </div>
+                <div class="card-header-actions">
+                  <input id="customerSearchInput" type="search" class="form-input form-input-sm" placeholder="搜索公司、联系人、国家..." />
+                  <select id="customerStageFilter" class="form-select form-select-sm">
+                    <option value="">全部阶段</option>
+                    <option value="new">新询盘 (New)</option>
+                    <option value="quoted">报价沟通 (Quoted)</option>
+                    <option value="sampling">样品评估 (Sampling)</option>
+                    <option value="won">成交复购 (Won)</option>
+                  </select>
+                  <button id="customerNewBtn" type="button" class="btn btn-primary btn-sm">＋ 新增客户</button>
+                </div>
+              </div>
+              <div id="customersTableWrap" class="table-responsive"></div>
+            </div>
+
+            <div class="card library-form-card">
+              <div class="card-header">
+                <h3 id="customerFormTitle" class="card-title">新增 / 编辑客户档案</h3>
+                <button id="customerQuoteJumpBtn" type="button" class="btn btn-secondary btn-xs">📄 为该客户新建报价</button>
+              </div>
+              <form id="customerForm" class="stack-form">
+                <input id="custId" type="hidden" />
+                <div class="form-grid-2">
+                  <div class="form-group">
+                    <label>公司名称 *</label>
+                    <input id="custCompany" type="text" class="form-input" required placeholder="Harbour Sends Pty Ltd" />
+                  </div>
+                  <div class="form-group">
+                    <label>联系人</label>
+                    <input id="custContact" type="text" class="form-input" placeholder="Liam Carter" />
+                  </div>
+                  <div class="form-group">
+                    <label>国家 / 地区</label>
+                    <input id="custCountry" type="text" class="form-input" placeholder="Australia" />
+                  </div>
+                  <div class="form-group">
+                    <label>客户来源</label>
+                    <input id="custSource" type="text" class="form-input" placeholder="WhatsApp / 展会 / 官网询盘" />
+                  </div>
+                  <div class="form-group">
+                    <label>邮箱</label>
+                    <input id="custEmail" type="text" class="form-input" placeholder="liam@harboursends.example" />
+                  </div>
+                  <div class="form-group">
+                    <label>电话 / WhatsApp</label>
+                    <input id="custPhone" type="text" class="form-input" placeholder="+61 2 8000 4921" />
+                  </div>
+                  <div class="form-group">
+                    <label>客户网站</label>
+                    <input id="custWebsite" type="text" class="form-input" placeholder="https://harboursends.example" />
+                  </div>
+                  <div class="form-group">
+                    <label>偏好贸易条款</label>
+                    <input id="custIncoterm" type="text" class="form-input" placeholder="FOB Shenzhen" />
+                  </div>
+                  <div class="form-group">
+                    <label>跟进阶段</label>
+                    <select id="custStage" class="form-select">
+                      <option value="new">新询盘 (New)</option>
+                      <option value="quoted">报价沟通 (Quoted)</option>
+                      <option value="sampling">样品评估 (Sampling)</option>
+                      <option value="won">成交复购 (Won)</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label>下次跟进日期</label>
+                    <input id="custNextFollowUp" type="date" class="form-input" />
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label>公司地址</label>
+                  <input id="custAddress" type="text" class="form-input" placeholder="Unit 6, 48 Pier Street, Sydney NSW" />
+                </div>
+                <div class="form-group">
+                  <label>客户跟进备注</label>
+                  <textarea id="custNotes" rows="2" class="form-textarea" placeholder="记录客户偏好插头规格、付款习惯、目标价位..."></textarea>
+                </div>
+                <div class="form-group">
+                  <label>新增跟进动态（保存时自动追加到客户时间轴）</label>
+                  <input id="custNewLogNote" type="text" class="form-input" placeholder="例如：已发送 V2 阶梯报价单，客户反馈下周确认样品数量" />
+                </div>
+                <div id="custLogsList" class="crm-logs-list"></div>
+                <div class="form-actions-row">
+                  <button type="submit" class="btn btn-primary">💾 保存客户档案</button>
+                  <button id="custDeleteBtn" type="button" class="btn btn-danger-outline">删除</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6. VIEW: PRODUCTS LIBRARY (Multi-currency Tier Prices, Quantity Ranges, Image Upload & Batch Binding, CSV Import) -->
+        <section id="view-products" class="view-section">
+          <div class="library-layout">
+            <div class="card library-list-card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">🏷️ 产品库（多币种三档价、数量阶梯区间价、图片批量绑定与 CSV 导入）</h2>
+                  <p class="card-subtitle">支持 USD / RMB 大客价、常规价、样品价及自定义数量区间阶梯价，单据录入时自动匹配</p>
+                </div>
+                <div class="card-header-actions">
+                  <input id="productSearchInput" type="search" class="form-input form-input-sm" placeholder="搜索型号、品名、分类、HS 编码..." />
+                  <button id="productImportCsvBtn" type="button" class="btn btn-outline btn-sm">📥 导入 CSV 产品</button>
+                  <button id="productToggleBatchBindBtn" type="button" class="btn btn-secondary btn-sm">🖼 批量绑定产品图</button>
+                  <button id="productNewBtn" type="button" class="btn btn-primary btn-sm">＋ 新增产品 SKU</button>
+                </div>
+              </div>
+
+              <!-- Collapsible Batch Image Binding Panel (Restored Original Etrady image-bind-panel) -->
+              <div id="imageBindPanel" class="image-bind-panel hidden">
+                <div class="image-bind-header">
+                  <div>
+                    <strong>🖼 批量绑定同一张产品图片到多个 SKU</strong>
+                    <p class="text-muted">适合同系列不同功率/规格的产品共用外观图，勾选下方产品后点击「应用图片到所选 SKU」</p>
+                  </div>
+                  <div class="image-bind-controls">
+                    <button id="batchPickImageBtn" type="button" class="btn btn-outline btn-xs">选择本地图片...</button>
+                    <button id="batchApplyImageBtn" type="button" class="btn btn-primary btn-xs">应用图片到所选 SKU</button>
+                  </div>
+                </div>
+                <div class="image-bind-body">
+                  <img id="batchImagePreview" class="batch-image-preview" alt="预览" />
+                  <div id="batchProductChecklist" class="batch-product-checklist"></div>
+                </div>
+              </div>
+
+              <div id="productsTableWrap" class="table-responsive"></div>
+            </div>
+
+            <div class="card library-form-card">
+              <div class="card-header">
+                <h3 id="productFormTitle" class="card-title">新增 / 编辑产品 SKU</h3>
+              </div>
+              <form id="productForm" class="stack-form">
+                <input id="prodId" type="hidden" />
+                <div class="product-image-upload-row">
+                  <img id="prodImagePreview" class="prod-form-thumb" alt="Product" />
+                  <div class="product-image-upload-actions">
+                    <button id="prodUploadImageBtn" type="button" class="btn btn-outline btn-xs">上传产品图片</button>
+                    <button id="prodResetImageBtn" type="button" class="btn btn-ghost btn-xs">生成默认示意矢量图</button>
+                    <span class="text-muted">支持 PNG/JPG/SVG，单据预览与 PDF 自动嵌入</span>
+                  </div>
+                </div>
+
+                <div class="form-grid-3">
+                  <div class="form-group">
+                    <label>型号 / SKU *</label>
+                    <input id="prodSku" type="text" class="form-input" required placeholder="TV-210" />
+                  </div>
+                  <div class="form-group">
+                    <label>产品分类</label>
+                    <input id="prodCategory" type="text" class="form-input" placeholder="Smart Lighting" />
+                  </div>
+                  <div class="form-group">
+                    <label>HS 海关编码</label>
+                    <input id="prodHsCode" type="text" class="form-input" placeholder="9405.42.00" />
+                  </div>
+                </div>
+
+                <div class="form-grid-2">
+                  <div class="form-group">
+                    <label>英文品名 *</label>
+                    <input id="prodName" type="text" class="form-input" required placeholder="Aurora Smart Desk Lamp" />
+                  </div>
+                  <div class="form-group">
+                    <label>中文品名</label>
+                    <input id="prodNameZh" type="text" class="form-input" placeholder="极光智能护眼台灯" />
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label>规格参数 (Specification)</label>
+                  <textarea id="prodSpec" rows="2" class="form-textarea" placeholder="Aluminum alloy body, Type-C PD 18W, 3000K-6000K stepless dimming"></textarea>
+                </div>
+
+                <div class="form-grid-4">
+                  <div class="form-group">
+                    <label>计量单位</label>
+                    <input id="prodUnit" type="text" class="form-input" value="PCS" />
+                  </div>
+                  <div class="form-group">
+                    <label>最小起订量 (MOQ)</label>
+                    <input id="prodMoq" type="number" class="form-input" value="100" />
+                  </div>
+                  <div class="form-group">
+                    <label>每箱装箱数 (PCS/CTN)</label>
+                    <input id="prodUnitsPerCarton" type="number" class="form-input" value="10" />
+                  </div>
+                  <div class="form-group">
+                    <label>外箱尺寸 L×W×H (cm)</label>
+                    <div class="dim-inputs">
+                      <input id="prodLengthCm" type="number" step="0.1" class="form-input" placeholder="L" value="48" />
+                      <input id="prodWidthCm" type="number" step="0.1" class="form-input" placeholder="W" value="36" />
+                      <input id="prodHeightCm" type="number" step="0.1" class="form-input" placeholder="H" value="32" />
+                    </div>
+                  </div>
+                </div>
+
+                <div class="form-grid-3">
+                  <div class="form-group">
+                    <label>单箱毛重 G.W./CTN (kg)</label>
+                    <input id="prodGrossWeightKg" type="number" step="0.01" class="form-input" value="9.2" />
+                  </div>
+                  <div class="form-group">
+                    <label>单箱净重 N.W./CTN (kg)</label>
+                    <input id="prodNetWeightKg" type="number" step="0.01" class="form-input" value="8.0" />
+                  </div>
+                  <div class="form-group">
+                    <label>单件净重 Unit N.W. (kg)</label>
+                    <input id="prodUnitNetWeightKg" type="number" step="0.01" class="form-input" value="0.8" />
+                  </div>
+                </div>
+
+                <!-- Multi-currency 3-tier prices -->
+                <div class="tier-pricing-box">
+                  <div class="sub-heading">多币种三档价格 (USD / RMB)</div>
+                  <div class="form-grid-3">
+                    <div class="form-group">
+                      <label>USD 大客价 (Big)</label>
+                      <input id="prodUsdBig" type="number" step="0.01" class="form-input" value="16.80" />
+                    </div>
+                    <div class="form-group">
+                      <label>USD 常规价 (Regular)</label>
+                      <input id="prodUsdReg" type="number" step="0.01" class="form-input" value="18.50" />
+                    </div>
+                    <div class="form-group">
+                      <label>USD 样品价 (Sample)</label>
+                      <input id="prodUsdSample" type="number" step="0.01" class="form-input" value="24.00" />
+                    </div>
+                    <div class="form-group">
+                      <label>RMB 大客价 (¥)</label>
+                      <input id="prodRmbBig" type="number" step="0.01" class="form-input" value="119.00" />
+                    </div>
+                    <div class="form-group">
+                      <label>RMB 常规价 (¥)</label>
+                      <input id="prodRmbReg" type="number" step="0.01" class="form-input" value="132.00" />
+                    </div>
+                    <div class="form-group">
+                      <label>RMB 样品价 (¥)</label>
+                      <input id="prodRmbSample" type="number" step="0.01" class="form-input" value="168.00" />
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Quantity Range Pricing Tiers -->
+                <div class="tier-pricing-box">
+                  <div class="label-row">
+                    <span class="sub-heading">数量阶梯区间价 (Quantity Price Ranges)</span>
+                    <button id="prodAddRangeTierBtn" type="button" class="btn btn-outline btn-xs">＋ 新增区间</button>
+                  </div>
+                  <div id="prodPriceRangesList" class="price-ranges-list"></div>
+                </div>
+
+                <div class="form-actions-row">
+                  <button type="submit" class="btn btn-primary">💾 保存产品 SKU</button>
+                  <button id="prodDeleteBtn" type="button" class="btn btn-danger-outline">删除</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- 7. VIEW: HISTORY DOCUMENTS & PACKING LISTS -->
+        <section id="view-history" class="view-section">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">🗂️ 历史业务单据与装箱单归档</h2>
+                <p class="card-subtitle">支持按单据类型、客户或单号筛选，一键打开编辑、一键转换下游单据 (报价 → PI → 合同 → CI → 发票 → 装箱单) 或导出 PDF</p>
+              </div>
+              <div class="card-header-actions">
+                <input id="historySearchInput" type="search" class="form-input form-input-sm" placeholder="搜索单号、客户公司..." />
+                <select id="historyTypeFilter" class="form-select form-select-sm">
+                  <option value="">全部单据类型</option>
+                  <option value="quotation">标准报价单</option>
+                  <option value="quotation-moq">MOQ 报价单</option>
+                  <option value="quotation-tier">阶梯区间报价</option>
+                  <option value="pi">形式发票 (PI)</option>
+                  <option value="contract">销售合同 (SC)</option>
+                  <option value="ci">商业发票 (CI)</option>
+                  <option value="inv">发票 (INV)</option>
+                  <option value="pl">装箱单 (PL)</option>
+                </select>
+              </div>
+            </div>
+            <div id="historyTableWrap" class="table-responsive"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">📦 已保存的独立混装/装箱方案</h3>
+                <p class="card-subtitle">在「装箱数据录入」中保存的箱组方案</p>
+              </div>
+            </div>
+            <div id="historyPackingTableWrap" class="table-responsive"></div>
+          </div>
+        </section>
+
+        <!-- 8. VIEW: USER PROFILE -->
+        <section id="view-profile" class="view-section">
+          <div class="settings-grid">
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">👤 个人资料与制单签名信息</h2>
+              </div>
+              <form id="profileForm" class="stack-form">
+                <div class="form-grid-2">
+                  <div class="form-group">
+                    <label>业务员姓名 (Name)</label>
+                    <input id="profName" type="text" class="form-input" placeholder="Alex Rivera" />
+                  </div>
+                  <div class="form-group">
+                    <label>职位头衔 (Title)</label>
+                    <input id="profRole" type="text" class="form-input" placeholder="Regional Sales Director" />
+                  </div>
+                  <div class="form-group">
+                    <label>业务邮箱 (Email)</label>
+                    <input id="profEmail" type="text" class="form-input" placeholder="alex.rivera@northstar-demo.example" />
+                  </div>
+                  <div class="form-group">
+                    <label>电话 / WhatsApp</label>
+                    <input id="profPhone" type="text" class="form-input" placeholder="+86 755 8000 1024" />
+                  </div>
+                  <div class="form-group">
+                    <label>单据底部签名人 (Signature Line)</label>
+                    <input id="profSignature" type="text" class="form-input" placeholder="Alex Rivera · Authorized Signatory" />
+                  </div>
+                </div>
+                <div class="form-actions-row">
+                  <button type="submit" class="btn btn-primary">💾 保存个人资料</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- 9. VIEW: COMPANY SETTINGS, MULTI-ENTITY LETTERHEADS, LOGO, BANK & BACKUP -->
+        <section id="view-settings" class="view-section">
+          <div class="settings-grid">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">🏢 企业抬头主体、公司 Logo 与收款银行配置</h2>
+                  <p class="card-subtitle">支持维护多个离岸/国内公司抬头主体 (Letterheads)，切换单据时可随时选用不同主体与专属 Logo（内置数据均为虚构演示抬头）</p>
+                </div>
+                <div class="card-header-actions">
+                  <select id="settingsLetterheadSelect" class="form-select form-select-sm"></select>
+                  <button id="settingsNewLetterheadBtn" type="button" class="btn btn-outline btn-sm">＋ 新增抬头主体</button>
+                  <button id="settingsDeleteLetterheadBtn" type="button" class="btn btn-danger-outline btn-sm">删除当前主体</button>
+                </div>
+              </div>
+
+              <form id="companySettingsForm" class="stack-form">
+                <input id="compLetterheadId" type="hidden" />
+                <div class="logo-setting-row">
+                  <img id="compLogoPreview" class="company-logo-preview" alt="Company Logo" />
+                  <div class="logo-setting-actions">
+                    <button id="compUploadLogoBtn" type="button" class="btn btn-outline btn-sm">上传企业 Logo (PNG/JPG/SVG)</button>
+                    <button id="compResetLogoBtn" type="button" class="btn btn-ghost btn-sm">恢复默认演示 Logo</button>
+                    <span class="text-muted">企业 Logo 会显示在所有报价单、PI、销售合同、发票及装箱单左上角</span>
+                  </div>
+                </div>
+
+                <div class="form-grid-2">
+                  <div class="form-group">
+                    <label>英文公司名称 (Seller Name) *</label>
+                    <input id="compSellerName" type="text" class="form-input" required />
+                  </div>
+                  <div class="form-group">
+                    <label>中文公司名称</label>
+                    <input id="compSellerNameZh" type="text" class="form-input" />
+                  </div>
+                  <div class="form-group">
+                    <label>联系人 / 签发人</label>
+                    <input id="compSellerContact" type="text" class="form-input" />
+                  </div>
+                  <div class="form-group">
+                    <label>联系电话</label>
+                    <input id="compSellerPhone" type="text" class="form-input" />
+                  </div>
+                  <div class="form-group">
+                    <label>联系邮箱</label>
+                    <input id="compSellerEmail" type="text" class="form-input" />
+                  </div>
+                  <div class="form-group">
+                    <label>企业官网</label>
+                    <input id="compSellerWebsite" type="text" class="form-input" />
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label>英文办公/工厂地址</label>
+                  <input id="compSellerAddress" type="text" class="form-input" />
+                </div>
+
+                <div class="sub-heading">收款银行资料（仅使用虚构示例，可根据需要自行修改）</div>
+                <div class="form-grid-2">
+                  <div class="form-group">
+                    <label>开户银行名称 (Bank Name)</label>
+                    <input id="compBankName" type="text" class="form-input" />
+                  </div>
+                  <div class="form-group">
+                    <label>受益人户名 (Beneficiary)</label>
+                    <input id="compBeneficiary" type="text" class="form-input" />
+                  </div>
+                  <div class="form-group">
+                    <label>银行账号 (Account No.)</label>
+                    <input id="compAccountNo" type="text" class="form-input" />
+                  </div>
+                  <div class="form-group">
+                    <label>SWIFT / BIC</label>
+                    <input id="compSwift" type="text" class="form-input" />
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label>银行地址 (Bank Address)</label>
+                  <input id="compBankAddress" type="text" class="form-input" />
+                </div>
+
+                <div class="sub-heading">默认单据参数</div>
+                <div class="form-grid-4">
+                  <div class="form-group">
+                    <label>默认币种</label>
+                    <select id="compDefaultCurrency" class="form-select">
+                      <option value="USD">USD</option>
+                      <option value="RMB">RMB</option>
+                      <option value="EUR">EUR</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label>默认贸易术语</label>
+                    <input id="compDefaultIncoterm" type="text" class="form-input" />
+                  </div>
+                  <div class="form-group">
+                    <label>默认起运港</label>
+                    <input id="compDefaultPort" type="text" class="form-input" />
+                  </div>
+                  <div class="form-group">
+                    <label>默认付款条款</label>
+                    <input id="compDefaultPaymentTerms" type="text" class="form-input" />
+                  </div>
+                </div>
+
+                <div class="form-actions-row">
+                  <button type="submit" class="btn btn-primary">💾 保存企业抬头与默认设置</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- Data Backup, Restore & Local Knowledge Base Folder -->
+            <div class="card">
+              <div class="card-header">
+                <h3 class="card-title">🗄️ 本机数据备份恢复与本地知识库目录</h3>
+              </div>
+              <div class="stack-form">
+                <div class="backup-actions-box">
+                  <p class="text-muted">导出的 JSON 备份包含客户库、产品库（含图片与阶梯价）、历史单据、独立装箱单及企业抬头设置，自动剥离任何在线 API 密钥。</p>
+                  <div class="form-actions-row">
+                    <button id="settingsExportBackupBtn" type="button" class="btn btn-primary btn-sm">⬇ 导出完整 JSON 数据备份</button>
+                    <button id="settingsRestoreBackupBtn" type="button" class="btn btn-outline btn-sm">⬆ 从 JSON 备份文件恢复</button>
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label>本地产品/话术知识库目录（可选，供本机检索参考）</label>
+                  <div class="input-with-btn">
+                    <input id="kbFolderPathInput" type="text" class="form-input" readonly placeholder="未绑定本地目录" />
+                    <button id="kbPickFolderBtn" type="button" class="btn btn-outline btn-sm">选择本地文件夹...</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 10. VIEW: AI & WTRANSOR 0.1.9 SETTINGS -->
+        <section id="view-ai" class="view-section">
+          <div class="settings-grid">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">⚙️ AI 询盘模型与内置 WTransor 0.1.9 翻译配置</h2>
+                  <p class="card-subtitle">默认采用完全离线的本地规则引擎；当您主动切换为本地 Ollama 或在线 OpenAI 兼容模型（DeepSeek / Kimi / 智谱 GLM / OpenAI）时，密钥采用系统级安全加密存储 (Electron safeStorage)</p>
+                </div>
+              </div>
+
+              <form id="aiSettingsForm" class="stack-form">
+                <div class="form-grid-3">
+                  <div class="form-group">
+                    <label>运行模式</label>
+                    <select id="aiModeSelect" class="form-select">
+                      <option value="rules">完全离线 · 本地规则提取与词典翻译</option>
+                      <option value="local">本机模型 · Ollama / 本地 OpenAI 兼容端点</option>
+                      <option value="online">在线模型 · DeepSeek / Kimi / GLM / OpenAI</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label>服务商预设</label>
+                    <select id="aiProviderSelect" class="form-select">
+                      <option value="deepseek">DeepSeek (api.deepseek.com)</option>
+                      <option value="kimi">Kimi / Moonshot (api.moonshot.cn)</option>
+                      <option value="glm">智谱 GLM (open.bigmodel.cn)</option>
+                      <option value="openai">OpenAI (api.openai.com)</option>
+                      <option value="ollama">本地 Ollama (127.0.0.1:11434)</option>
+                      <option value="custom">自定义 OpenAI 兼容接口</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label>模型名称 (Model ID)</label>
+                    <input id="aiModelInput" type="text" class="form-input" placeholder="deepseek-chat" />
+                  </div>
+                </div>
+
+                <div class="form-grid-2">
+                  <div class="form-group">
+                    <label>API Base URL</label>
+                    <input id="aiEndpointInput" type="text" class="form-input" placeholder="https://api.deepseek.com/v1" />
+                  </div>
+                  <div class="form-group">
+                    <label>API Key（保存在本机系统钥匙串，<span id="aiKeyStatusLabel">未配置</span>）</label>
+                    <input id="aiApiKeyInput" type="password" class="form-input" placeholder="输入新密钥以更新，留空则保留现有密钥" />
+                  </div>
+                </div>
+
+                <div class="tier-pricing-box">
+                  <div class="sub-heading">内置 WTransor 0.1.9 WhatsApp 翻译工作区行为与开关</div>
+                  <div class="display-toggles-bar">
+                    <label class="checkbox-pill">
+                      <input id="aiOnlineConsentCheck" type="checkbox" />
+                      允许在触发翻译或询盘分析时将当前消息发送至所配置的模型服务
+                    </label>
+                    <label class="checkbox-pill">
+                      <input id="aiTranslationEnabledCheck" type="checkbox" checked />
+                      启用 WhatsApp 翻译总开关
+                    </label>
+                    <label class="checkbox-pill">
+                      <input id="aiAutoIncomingCheck" type="checkbox" checked />
+                      收信与历史消息自动滚动翻译 (WTransor 0.1.9 自动气泡注入)
+                    </label>
+                    <label class="checkbox-pill">
+                      <input id="aiAutoOutgoingCheck" type="checkbox" checked />
+                      输入框草稿支持回车拦截翻译预览（绝不自动发送消息）
+                    </label>
+                  </div>
+
+                  <div class="form-grid-3" style="margin-top: 12px;">
+                    <div class="form-group">
+                      <label>收信翻译目标语言 (Incoming Target)</label>
+                      <select id="aiNativeLangSelect" class="form-select">
+                        <option value="zh-CN">简体中文 (zh-CN)</option>
+                        <option value="en">English (en)</option>
+                        <option value="es">Español (es)</option>
+                      </select>
+                    </div>
+                    <div class="form-group">
+                      <label>发信草稿目标语言 (Outgoing Target)</label>
+                      <select id="aiTargetLangSelect" class="form-select">
+                        <option value="auto">自动识别客户语种 (Auto Detect)</option>
+                        <option value="en">English (en)</option>
+                        <option value="es">Español (es)</option>
+                        <option value="fr">Français (fr)</option>
+                        <option value="de">Deutsch (de)</option>
+                        <option value="pt">Português (pt)</option>
+                        <option value="ru">Русский (ru)</option>
+                        <option value="ar">العربية (ar)</option>
+                      </select>
+                    </div>
+                    <div class="form-group">
+                      <label>WhatsApp 代理服务器 (例如 http://127.0.0.1:7890)</label>
+                      <input id="aiProxyInput" type="text" class="form-input" placeholder="直连留空，或填 http:// / socks5:// 代理" />
+                    </div>
+                  </div>
+                </div>
+
+                <div class="form-actions-row">
+                  <button type="submit" class="btn btn-primary">💾 保存 AI 与翻译设置</button>
+                  <button id="aiTestTranslateBtn" type="button" class="btn btn-outline">⚡ 测试翻译与语种识别</button>
+                  <button id="aiOpenWhatsappBtn" type="button" class="btn btn-whatsapp">💬 打开内置 WTransor 工作区</button>
+                </div>
+                <div id="aiTestResultBox" class="validation-box hidden"></div>
+              </form>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <script src="./app.js"></script>
 </body>
 </html>

@@ -1,8 +1,8 @@
 {
   "name": "etrady-public",
   "productName": "Etrady Public",
-  "version": "0.1.0",
-  "description": "Local-first trade documents, inquiries and WhatsApp translation",
+  "version": "0.2.0",
+  "description": "Local-first foreign trade document workspace, AI inquiry workbench, mixed-carton packing & built-in WTransor 0.1.9 WhatsApp translation",
   "private": true,
   "license": "MIT",
   "author": "Etrady contributors",
@@ -18,20 +18,24 @@
     "appId": "app.etrady.public",
     "productName": "Etrady Public",
     "artifactName": "Etrady-Public-${version}-${os}-${arch}.${ext}",
+    "icon": "build/icon.png",
     "directories": {
       "output": "release"
     },
     "files": [
       "src/**/*",
       "ui/**/*",
+      "build/icon.png",
       "!src/desktop-smoke.cjs"
     ],
     "asar": true,
     "mac": {
       "category": "public.app-category.business",
+      "icon": "build/icon.icns",
       "identity": null
     },
     "win": {
+      "icon": "build/icon.png",
       "signAndEditExecutable": false
     },
     "nsis": {
