@@ -10,12 +10,27 @@ function validateURL(raw, local = false) {
   let url;
   try { url = new URL(raw); } catch { throw new Error("地址格式无效。"); }
   if (url.username || url.password || url.hash || !url.hostname) throw new Error("请填写不含凭据的地址。");
+  const bare = url.hostname.replace(/^\[|\]$/g, "");
   if (local) {
     if (!["http:", "https:"].includes(url.protocol) || !["127.0.0.1", "[::1]"].includes(url.hostname)) {
       throw new Error("本地模型须使用 127.0.0.1 或 [::1]。");
     }
-  } else if (url.protocol !== "https:" || (url.port && url.port !== "443") || !url.hostname.includes(".") || /\.(?:local|localhost|lan|internal|home|test|invalid)$/i.test(url.hostname)) {
-    throw new Error("请选择公开的 HTTPS 地址。");
+  } else {
+    if (url.protocol !== "https:" || (url.port && url.port !== "443")) {
+      throw new Error("请选择公开的 HTTPS 地址。");
+    }
+    if (isIP(bare)) {
+      let range = "";
+      try { range = ipaddr.process(bare).range(); } catch { range = ""; }
+      if (range !== "unicast") {
+        throw new Error("地址解析到了保留或非公开网络，请选择公开的 HTTPS 地址。");
+      }
+    } else if (
+      !url.hostname.includes(".") ||
+      /(?:^|\.)(?:local|localhost|localdomain|lan|internal|home|home\.arpa|test|invalid)$/i.test(url.hostname)
+    ) {
+      throw new Error("请选择公开的 HTTPS 地址。");
+    }
   }
   return url;
 }

@@ -2433,13 +2433,66 @@ Items:
     if ($("kbFolderPathInput")) $("kbFolderPathInput").value = state.bootstrap?.kb?.folderPath || "";
   }
 
+  function previewResolvedEndpoint(raw, mode, provider) {
+    const trimmed = String(raw || "").trim();
+    if (!trimmed || mode === "rules") return "";
+    try {
+      const url = new URL(trimmed);
+      if (url.search) return "";
+      const normPath = (url.pathname || "/").replace(/\/{2,}/g, "/").replace(/\/+$/, "");
+      const prov = String(provider || "custom").toLowerCase();
+      const host = url.hostname.toLowerCase();
+      if (mode === "local") {
+        if (/\/api\/chat$/i.test(normPath)) return `${url.origin}${normPath}`;
+        if (/\/api$/i.test(normPath)) return `${url.origin}${normPath}/chat`;
+        if (/\/chat\/completions$/i.test(normPath) || /\/completions$/i.test(normPath)) return `${url.origin}${normPath}`;
+        if (normPath === "") return (prov === "ollama" || url.port === "11434") ? `${url.origin}/api/chat` : `${url.origin}/v1/chat/completions`;
+        return `${url.origin}${normPath}/chat/completions`;
+      }
+      if (/\/chat\/completions$/i.test(normPath) || /\/completions$/i.test(normPath) || /\/api\/chat$/i.test(normPath)) {
+        return `${url.origin}${normPath}`;
+      }
+      if (normPath === "") {
+        if (host === "api.deepseek.com" || prov === "deepseek") return `${url.origin}/chat/completions`;
+        if (host === "open.bigmodel.cn" || prov === "glm") return `${url.origin}/api/paas/v4/chat/completions`;
+        if (host === "api.openai.com" || host === "api.moonshot.cn" || prov === "openai" || prov === "kimi") return `${url.origin}/v1/chat/completions`;
+        return `${url.origin}/chat/completions`;
+      }
+      return `${url.origin}${normPath}/chat/completions`;
+    } catch {
+      return "";
+    }
+  }
+
+  function updateResolvedEndpointHint() {
+    const hint = $("aiResolvedEndpointHint");
+    if (!hint) return;
+    const mode = $("aiModeSelect")?.value || "rules";
+    const provider = $("aiProviderSelect")?.value || "deepseek";
+    const raw = $("aiEndpointInput")?.value.trim() || "";
+    if (mode === "rules") {
+      hint.textContent = "当前为完全离线本地规则模式，不会发起模型网络请求。";
+      return;
+    }
+    const resolved = previewResolvedEndpoint(raw, mode, provider);
+    if (resolved) {
+      hint.textContent = `实际请求端点：${resolved}（同域名下修改路径不会删除现有密钥）`;
+    } else {
+      hint.textContent = "支持填写 Base URL（如 https://api.deepseek.com/）或完整端点（如 https://api.deepseek.com/chat/completions）。";
+    }
+  }
+
   function renderAiSettingsView() {
     const ai = state.ai || {};
     if ($("aiModeSelect")) $("aiModeSelect").value = ai.mode || "rules";
     if ($("aiProviderSelect")) $("aiProviderSelect").value = ai.provider || "deepseek";
     if ($("aiModelInput")) $("aiModelInput").value = ai.model || "";
     if ($("aiEndpointInput")) $("aiEndpointInput").value = ai.endpoint || "";
-    if ($("aiKeyStatusLabel")) $("aiKeyStatusLabel").textContent = ai.hasKey ? "✓ 已安全存储密钥" : "未配置密钥";
+    if ($("aiKeyStatusLabel")) {
+      $("aiKeyStatusLabel").textContent = ai.hasKey
+        ? (ai.keyOrigin ? `✓ 已安全存储密钥（绑定 ${ai.keyOrigin}）` : "✓ 已安全存储密钥")
+        : "未配置密钥";
+    }
     if ($("aiApiKeyInput")) $("aiApiKeyInput").value = "";
     if ($("aiOnlineConsentCheck")) $("aiOnlineConsentCheck").checked = Boolean(ai.onlineConsent);
     if ($("aiTranslationEnabledCheck")) $("aiTranslationEnabledCheck").checked = Boolean(ai.translationEnabled);
@@ -2448,6 +2501,7 @@ Items:
     if ($("aiNativeLangSelect")) $("aiNativeLangSelect").value = ai.nativeLang || "zh-CN";
     if ($("aiTargetLangSelect")) $("aiTargetLangSelect").value = ai.target || "auto";
     if ($("aiProxyInput")) $("aiProxyInput").value = ai.proxy || "";
+    updateResolvedEndpointHint();
   }
 
   // === Event Binding ===
@@ -3164,16 +3218,34 @@ Items:
 
     $("aiProviderSelect")?.addEventListener("change", e => {
       const presets = {
-        deepseek: ["https://api.deepseek.com/v1", "deepseek-chat"],
-        kimi: ["https://api.moonshot.cn/v1", "moonshot-v1-8k"],
-        glm: ["https://open.bigmodel.cn/api/paas/v4", "glm-4-flash"],
-        openai: ["https://api.openai.com/v1", "gpt-4o-mini"],
-        ollama: ["http://127.0.0.1:11434/v1", "qwen2.5:7b"],
+        deepseek: ["https://api.deepseek.com/chat/completions", "deepseek-flash", "online"],
+        kimi: ["https://api.moonshot.cn/v1/chat/completions", "moonshot-v1-8k", "online"],
+        glm: ["https://open.bigmodel.cn/api/paas/v4/chat/completions", "glm-4-flash", "online"],
+        openai: ["https://api.openai.com/v1/chat/completions", "gpt-4o-mini", "online"],
+        ollama: ["http://127.0.0.1:11434/api/chat", "qwen2.5:7b", "local"],
       };
       const p = presets[e.target.value];
       if (p) {
         if ($("aiEndpointInput")) $("aiEndpointInput").value = p[0];
         if ($("aiModelInput")) $("aiModelInput").value = p[1];
+        if ($("aiModeSelect") && p[2]) $("aiModeSelect").value = p[2];
+      }
+      updateResolvedEndpointHint();
+    });
+    $("aiEndpointInput")?.addEventListener("input", updateResolvedEndpointHint);
+    $("aiModeSelect")?.addEventListener("change", updateResolvedEndpointHint);
+
+    $("aiClearKeyBtn")?.addEventListener("click", async () => {
+      if (!state.ai?.hasKey) {
+        showToast("当前尚未保存 API Key");
+        return;
+      }
+      if (!window.confirm("确认清空本机钥匙串中已保存的在线模型 API Key 吗？")) return;
+      try {
+        applyStateFromBackend(await window.etrady.run("ai", { removeKey: true }));
+        showToast("已清空本机保存的 API Key");
+      } catch (err) {
+        showToast(`清空密钥失败：${err.message}`, true);
       }
     });
 

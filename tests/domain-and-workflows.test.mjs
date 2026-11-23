@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -12,7 +13,7 @@ const { Store } = require("../src/store.cjs");
 const { renderDocument } = require("../src/document.cjs");
 const { locallyExtract, mergeModel } = require("../src/inquiry.cjs");
 const { extractFiles, htmlContent } = require("../src/import.cjs");
-const { ModelConfig, normalizeProxy } = require("../src/model.cjs");
+const { ModelConfig, PROVIDER_PRESETS, resolveEndpoint, normalizeProxy } = require("../src/model.cjs");
 const { validateURL } = require("../src/network.cjs");
 
 function makeStoreZip(entries) {
@@ -644,7 +645,7 @@ test("v0.2.0 Original Etrady feature parity: 10 doc types, 20 themes, 8 language
 
   // 5. JSON backup & restore
   const backupSnap = store.exportBackup();
-  assert.equal(backupSnap.version, "0.3.2");
+  assert.equal(backupSnap.version, "0.3.3");
   assert.equal(backupSnap.products.length, 2);
   const tempDir2 = fs.mkdtempSync(path.join(os.tmpdir(), "etrady-v020-restore-"));
   const store2 = new Store(tempDir2);
@@ -1296,4 +1297,285 @@ test("v0.3.2 Case 3: repeated messages deduplicate per spec, same-spec conflict 
     [["ZX-500", "EU plug", 100], ["ZX-500", "US plug", 100], ["ZX-500", "", 300]]
   );
   assert.ok(ambiguousUnspec.manualReview.some(m => m.reason.includes("多个规格") && m.reason.includes("未标注规格")));
+});
+
+test("v0.3.3 Endpoint resolution: DeepSeek/OpenAI/Kimi/GLM/custom/Ollama presets, trailing slashes, no duplicate paths & malicious URL rejection", () => {
+  // 1. Default presets alignment (DeepSeek official endpoint & deepseek-flash)
+  assert.equal(PROVIDER_PRESETS.deepseek.endpoint, "https://api.deepseek.com/chat/completions");
+  assert.equal(PROVIDER_PRESETS.deepseek.model, "deepseek-flash");
+  for (const [prov, preset] of Object.entries(PROVIDER_PRESETS)) {
+    const resolved = resolveEndpoint(preset.endpoint, { mode: preset.mode, provider: prov });
+    assert.equal(resolved.url, preset.endpoint, `Preset ${prov} must resolve without duplicating path`);
+  }
+
+  // 2. DeepSeek Base URL, trailing slash, /v1, and full endpoint variants
+  assert.equal(resolveEndpoint("https://api.deepseek.com/", { mode: "online", provider: "deepseek" }).url, "https://api.deepseek.com/chat/completions");
+  assert.equal(resolveEndpoint("https://api.deepseek.com", { mode: "online", provider: "deepseek" }).url, "https://api.deepseek.com/chat/completions");
+  assert.equal(resolveEndpoint("https://api.deepseek.com/", { mode: "online", provider: "custom" }).url, "https://api.deepseek.com/chat/completions");
+  assert.equal(resolveEndpoint("https://api.deepseek.com/v1", { mode: "online", provider: "deepseek" }).url, "https://api.deepseek.com/v1/chat/completions");
+  assert.equal(resolveEndpoint("https://api.deepseek.com/v1/", { mode: "online", provider: "deepseek" }).url, "https://api.deepseek.com/v1/chat/completions");
+  assert.equal(resolveEndpoint("https://api.deepseek.com/chat/completions", { mode: "online", provider: "deepseek" }).url, "https://api.deepseek.com/chat/completions");
+  assert.equal(resolveEndpoint("https://api.deepseek.com/chat/completions/", { mode: "online", provider: "deepseek" }).url, "https://api.deepseek.com/chat/completions");
+  assert.equal(resolveEndpoint("https://api.deepseek.com/v1/chat/completions", { mode: "online", provider: "deepseek" }).url, "https://api.deepseek.com/v1/chat/completions");
+
+  // 3. Other OpenAI-compatible services & custom full paths
+  assert.equal(resolveEndpoint("https://api.moonshot.cn/v1", { mode: "online", provider: "kimi" }).url, "https://api.moonshot.cn/v1/chat/completions");
+  assert.equal(resolveEndpoint("https://api.moonshot.cn/v1/", { mode: "online", provider: "kimi" }).url, "https://api.moonshot.cn/v1/chat/completions");
+  assert.equal(resolveEndpoint("https://api.moonshot.cn", { mode: "online", provider: "kimi" }).url, "https://api.moonshot.cn/v1/chat/completions");
+  assert.equal(resolveEndpoint("https://open.bigmodel.cn/api/paas/v4", { mode: "online", provider: "glm" }).url, "https://open.bigmodel.cn/api/paas/v4/chat/completions");
+  assert.equal(resolveEndpoint("https://open.bigmodel.cn/api/paas/v4/chat/completions", { mode: "online", provider: "glm" }).url, "https://open.bigmodel.cn/api/paas/v4/chat/completions");
+  assert.equal(resolveEndpoint("https://api.openai.com/v1/", { mode: "online", provider: "openai" }).url, "https://api.openai.com/v1/chat/completions");
+  assert.equal(resolveEndpoint("https://api.openai.com", { mode: "online", provider: "openai" }).url, "https://api.openai.com/v1/chat/completions");
+  assert.equal(resolveEndpoint("https://gateway.example.com/custom/v2/", { mode: "online", provider: "custom" }).url, "https://gateway.example.com/custom/v2/chat/completions");
+  assert.equal(resolveEndpoint("https://gateway.example.com/openai/deployments/prod/chat/completions", { mode: "online", provider: "custom" }).url, "https://gateway.example.com/openai/deployments/prod/chat/completions");
+  assert.equal(resolveEndpoint("https://gateway.example.com/v2/my/completions", { mode: "online", provider: "custom" }).url, "https://gateway.example.com/v2/my/completions");
+
+  // 4. Ollama native & OpenAI-compatible local endpoints
+  assert.deepEqual(resolveEndpoint("http://127.0.0.1:11434", { mode: "local", provider: "ollama" }), {
+    url: "http://127.0.0.1:11434/api/chat",
+    origin: "http://127.0.0.1:11434",
+    protocol: "ollama-native",
+  });
+  assert.deepEqual(resolveEndpoint("http://127.0.0.1:11434/", { mode: "local", provider: "ollama" }), {
+    url: "http://127.0.0.1:11434/api/chat",
+    origin: "http://127.0.0.1:11434",
+    protocol: "ollama-native",
+  });
+  assert.deepEqual(resolveEndpoint("http://127.0.0.1:11434/api/chat/", { mode: "local", provider: "ollama" }), {
+    url: "http://127.0.0.1:11434/api/chat",
+    origin: "http://127.0.0.1:11434",
+    protocol: "ollama-native",
+  });
+  assert.deepEqual(resolveEndpoint("http://127.0.0.1:11434/v1/", { mode: "local", provider: "ollama" }), {
+    url: "http://127.0.0.1:11434/v1/chat/completions",
+    origin: "http://127.0.0.1:11434",
+    protocol: "openai-chat",
+  });
+  assert.deepEqual(resolveEndpoint("http://127.0.0.1:11434/v1/chat/completions", { mode: "local", provider: "ollama" }), {
+    url: "http://127.0.0.1:11434/v1/chat/completions",
+    origin: "http://127.0.0.1:11434",
+    protocol: "openai-chat",
+  });
+  assert.deepEqual(resolveEndpoint("http://127.0.0.1:1234", { mode: "local", provider: "custom" }), {
+    url: "http://127.0.0.1:1234/v1/chat/completions",
+    origin: "http://127.0.0.1:1234",
+    protocol: "openai-chat",
+  });
+  assert.deepEqual(resolveEndpoint("http://[::1]:11434/v1", { mode: "local", provider: "ollama" }), {
+    url: "http://[::1]:11434/v1/chat/completions",
+    origin: "http://[::1]:11434",
+    protocol: "openai-chat",
+  });
+
+  // 5. Security validation: reject non-public IPs, metadata IP, loopback, credentials, query, hash, non-HTTPS for online mode
+  const badOnlineUrls = [
+    "https://127.0.0.1/chat/completions",
+    "https://169.254.169.254/latest/meta-data",
+    "https://10.0.0.1/v1",
+    "https://172.16.0.5/v1",
+    "https://192.168.1.1/v1",
+    "https://0.0.0.0/v1",
+    "https://[::1]/v1",
+    "https://[::ffff:127.0.0.1]/v1",
+    "https://localhost/v1",
+    "https://svc.internal/v1",
+    "https://printer.local/v1",
+    "https://router.home.arpa/v1",
+    "http://api.deepseek.com/chat/completions",
+    "https://api.deepseek.com:8443/chat/completions",
+    "https://user:pass@api.deepseek.com/chat/completions",
+    "https://api.deepseek.com/chat/completions?foo=bar",
+    "https://api.deepseek.com/chat/completions#frag",
+    "file:///etc/passwd",
+  ];
+  for (const bad of badOnlineUrls) {
+    assert.throws(() => resolveEndpoint(bad, { mode: "online", provider: "custom" }), `Expected online rejection for ${bad}`);
+  }
+
+  const badLocalUrls = [
+    "http://192.168.1.10:11434/api/chat",
+    "http://10.0.0.2:11434/v1",
+    "http://169.254.169.254/v1",
+    "http://0.0.0.0:11434/api/chat",
+    "http://api.deepseek.com/v1",
+    "http://user:pass@127.0.0.1:11434/api/chat",
+    "http://127.0.0.1:11434/api/chat?x=1",
+  ];
+  for (const bad of badLocalUrls) {
+    assert.throws(() => resolveEndpoint(bad, { mode: "local", provider: "ollama" }), `Expected local rejection for ${bad}`);
+  }
+});
+
+test("v0.3.3 Legacy DeepSeek base URL + secret preservation + 404 hint + live isolated local OpenAI/Ollama mock server", async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "etrady-v033-model-"));
+  const fakeSafeStorage = {
+    isEncryptionAvailable: () => true,
+    encryptString: plain => Buffer.from("enc:" + plain, "utf8"),
+    decryptString: buf => {
+      const str = buf.toString("utf8");
+      assert.ok(str.startsWith("enc:"));
+      return str.slice(4);
+    },
+  };
+
+  // 1. Simulate an existing v0.3.2 user config with DeepSeek Base URL "https://api.deepseek.com/" & saved encrypted key (no secretOrigin yet)
+  const legacyKey = "sk-fictional-user-existing-key-9999";
+  fs.writeFileSync(
+    path.join(tempDir, "preferences.json"),
+    JSON.stringify({
+      mode: "online",
+      provider: "deepseek",
+      endpoint: "https://api.deepseek.com/",
+      model: "deepseek-flash",
+      secret: fakeSafeStorage.encryptString(legacyKey).toString("base64"),
+      translationEnabled: true,
+      target: "en",
+    }, null, 2),
+    "utf8"
+  );
+
+  const capturedRequests = [];
+  let mockStatus = 200;
+  let mockBody = JSON.stringify({
+    choices: [{ message: { content: JSON.stringify({ source_language: "ZH", translation: "Hello, this is a fictional draft translation." }) } }],
+  });
+
+  const model = new ModelConfig(tempDir, fakeSafeStorage, {
+    requestImpl: async (url, opts) => {
+      capturedRequests.push({ url, opts });
+      return { status: mockStatus, headers: {}, text: mockBody };
+    },
+  });
+
+  assert.equal(model.status().hasKey, true);
+  assert.equal(model.status().resolvedEndpoint, "https://api.deepseek.com/chat/completions");
+
+  // Translates immediately WITHOUT re-saving or losing the legacy saved key!
+  const tr = await model.translateRich({ text: "您好，这是一条测试草稿。", target: "en", confirmed: true });
+  assert.equal(tr.translation, "Hello, this is a fictional draft translation.");
+  assert.equal(capturedRequests.length, 1);
+  assert.equal(capturedRequests[0].url, "https://api.deepseek.com/chat/completions");
+  assert.equal(capturedRequests[0].opts.headers.Authorization, `Bearer ${legacyKey}`);
+  assert.equal(JSON.parse(capturedRequests[0].opts.body).model, "deepseek-flash");
+
+  // 2. HTTP 404 produces clear actionable diagnostic hint and NEVER leaks API key
+  mockStatus = 404;
+  mockBody = JSON.stringify({ error: { message: `Not Found for Bearer ${legacyKey}` } });
+  await assert.rejects(
+    () => model.translateRich({ text: "您好，测试 404 报错提示。", target: "en", confirmed: true }),
+    err => {
+      assert.match(err.message, /HTTP 404/);
+      assert.match(err.message, /https:\/\/api\.deepseek\.com\/chat\/completions/);
+      assert.match(err.message, /deepseek-flash/);
+      assert.doesNotMatch(err.message, new RegExp(legacyKey));
+      return true;
+    }
+  );
+
+  // 3. Secret preservation: same-origin path change & toggling rules mode NEVER wipe existing secret
+  const afterPathEdit = model.update({
+    mode: "online",
+    provider: "deepseek",
+    endpoint: "https://api.deepseek.com/chat/completions",
+    model: "deepseek-flash",
+    key: "",
+  });
+  assert.equal(afterPathEdit.hasKey, true);
+  assert.equal(afterPathEdit.keyOrigin, "https://api.deepseek.com");
+
+  model.update({ mode: "rules" });
+  assert.equal(model.status().hasKey, true, "Switching temporarily to offline rules mode must not destroy saved secret");
+  const backOnline = model.update({
+    mode: "online",
+    provider: "deepseek",
+    endpoint: "https://api.deepseek.com/v1/",
+    model: "deepseek-flash",
+    key: "",
+  });
+  assert.equal(backOnline.hasKey, true);
+  assert.equal(backOnline.resolvedEndpoint, "https://api.deepseek.com/v1/chat/completions");
+
+  // 4. Cross-origin endpoint change WITHOUT new key MUST refuse & keep original config/secret completely intact!
+  const diskBefore = fs.readFileSync(path.join(tempDir, "preferences.json"), "utf8");
+  assert.throws(
+    () => model.update({
+      mode: "online",
+      provider: "openai",
+      endpoint: "https://api.openai.com/v1/chat/completions",
+      model: "gpt-4o-mini",
+      key: "",
+    }),
+    /API 服务域名已变更/
+  );
+  assert.equal(fs.readFileSync(path.join(tempDir, "preferences.json"), "utf8"), diskBefore);
+  assert.equal(model.status().endpoint, "https://api.deepseek.com/v1/");
+  assert.equal(model.status().hasKey, true);
+
+  // 5. Explicit removeKey clears secret; supplying a new key on a new origin succeeds
+  model.update({ removeKey: true });
+  assert.equal(model.status().hasKey, false);
+  model.update({
+    mode: "online",
+    provider: "openai",
+    endpoint: "https://api.openai.com/v1/",
+    model: "gpt-4o-mini",
+    key: "sk-fictional-openai-new-key-8888",
+  });
+  assert.equal(model.status().hasKey, true);
+  assert.equal(model.status().keyOrigin, "https://api.openai.com");
+
+  // 6. Live isolated 127.0.0.1 HTTP server verifying BOTH Ollama native /api/chat AND OpenAI-compatible /v1/ -> /v1/chat/completions + 404!
+  const hitPaths = [];
+  const localServer = http.createServer((req, res) => {
+    hitPaths.push(req.url);
+    let body = "";
+    req.on("data", chunk => { body += chunk; });
+    req.on("end", () => {
+      if (req.url === "/v1/chat/completions") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({
+          choices: [{ message: { content: JSON.stringify({ source_language: "ZH", translation: "OpenAI-compat local ok" }) } }],
+        }));
+      } else if (req.url === "/api/chat") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({
+          message: { content: JSON.stringify({ source_language: "ZH", translation: "Ollama-native local ok" }) },
+        }));
+      } else {
+        res.writeHead(404, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: { message: "endpoint not found" } }));
+      }
+    });
+  });
+  await new Promise(resolve => localServer.listen(0, "127.0.0.1", resolve));
+  const localPort = localServer.address().port;
+  try {
+    const localModel = new ModelConfig(fs.mkdtempSync(path.join(os.tmpdir(), "etrady-v033-local-")), fakeSafeStorage);
+    localModel.update({ mode: "local", provider: "ollama", endpoint: `http://127.0.0.1:${localPort}/v1/`, model: "qwen2.5-mock" });
+    const r1 = await localModel.translateRich({ text: "测试本地 OpenAI 兼容端点", target: "en", confirmed: true });
+    assert.equal(r1.translation, "OpenAI-compat local ok");
+
+    localModel.update({ mode: "local", provider: "ollama", endpoint: `http://127.0.0.1:${localPort}/v1/chat/completions`, model: "qwen2.5-mock" });
+    const r2 = await localModel.translateRich({ text: "测试本地完整端点不重复路径", target: "en", confirmed: true });
+    assert.equal(r2.translation, "OpenAI-compat local ok");
+
+    localModel.update({ mode: "local", provider: "ollama", endpoint: `http://127.0.0.1:${localPort}/`, model: "qwen2.5-mock" });
+    const r3 = await localModel.translateRich({ text: "测试本地 Ollama 原生根地址", target: "en", confirmed: true });
+    assert.equal(r3.translation, "Ollama-native local ok");
+
+    assert.deepEqual(hitPaths, ["/v1/chat/completions", "/v1/chat/completions", "/api/chat"]);
+
+    localModel.update({ mode: "local", provider: "custom", endpoint: `http://127.0.0.1:${localPort}/wrong-prefix`, model: "bad-model" });
+    await assert.rejects(
+      () => localModel.translateRich({ text: "测试本地 404 提示", target: "en", confirmed: true }),
+      err => {
+        assert.match(err.message, /HTTP 404/);
+        assert.match(err.message, /wrong-prefix\/chat\/completions/);
+        assert.match(err.message, /bad-model/);
+        return true;
+      }
+    );
+  } finally {
+    localServer.close();
+  }
 });

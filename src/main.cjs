@@ -1552,6 +1552,7 @@ function handlers() {
         endpoint: value?.endpoint,
         apiKey: value?.apiKey,
         key: value?.apiKey,
+        removeKey: Boolean(value?.removeKey),
         onlineConsent: value?.onlineConsent,
         consent: value?.onlineConsent,
         translationEnabled: value?.translationEnabled,
@@ -1597,7 +1598,7 @@ async function createWorkspace() {
     minWidth: 1024,
     minHeight: 700,
     show: false,
-    title: "Etrady 外贸智能工作台 · v0.3.2",
+    title: "Etrady 外贸智能工作台 · v0.3.3",
     icon: path.join(__dirname, "../build/icon.png"),
     webPreferences: windowOptions("preload.cjs"),
   });

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self';" />
-  <title>Etrady 外贸智能工作台 · v0.3.2</title>
+  <title>Etrady 外贸智能工作台 · v0.3.3</title>
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
@@ -15,7 +15,7 @@
         <div class="brand-logo"><img src="./assets/etrady-logo.png" alt="Etrady" /></div>
         <div class="brand-text">
           <div class="brand-title">Etrady</div>
-          <div class="brand-subtitle">单机智能外贸工作台 · v0.3.2</div>
+          <div class="brand-subtitle">单机智能外贸工作台 · v0.3.3</div>
         </div>
       </div>
 
@@ -1242,14 +1242,15 @@
                   </div>
                   <div class="form-group">
                     <label>模型名称 (Model ID)</label>
-                    <input id="aiModelInput" type="text" class="form-input" placeholder="deepseek-chat" />
+                    <input id="aiModelInput" type="text" class="form-input" placeholder="deepseek-flash" />
                   </div>
                 </div>
 
                 <div class="form-grid-2">
                   <div class="form-group">
-                    <label>API Base URL</label>
-                    <input id="aiEndpointInput" type="text" class="form-input" placeholder="https://api.deepseek.com/v1" />
+                    <label>API 地址（支持 Base URL 或完整 Endpoint）</label>
+                    <input id="aiEndpointInput" type="text" class="form-input" placeholder="https://api.deepseek.com/chat/completions" />
+                    <div id="aiResolvedEndpointHint" class="text-muted" style="font-size: 12px; margin-top: 4px;">支持填写 Base URL（如 https://api.deepseek.com/）或完整端点（如 https://api.deepseek.com/chat/completions），系统自动补全且不重复路径。</div>
                   </div>
                   <div class="form-group">
                     <label>API Key（保存在本机系统钥匙串，<span id="aiKeyStatusLabel">未配置</span>）</label>
@@ -1310,6 +1311,7 @@
                 <div class="form-actions-row">
                   <button type="submit" class="btn btn-primary">💾 保存 AI 与翻译设置</button>
                   <button id="aiTestTranslateBtn" type="button" class="btn btn-outline">⚡ 测试翻译与语种识别</button>
+                  <button id="aiClearKeyBtn" type="button" class="btn btn-outline">🗑 清空已存密钥</button>
                   <button id="aiOpenWhatsappBtn" type="button" class="btn btn-whatsapp">💬 打开内置 WTransor 工作区</button>
                 </div>
                 <div id="aiTestResultBox" class="validation-box hidden"></div>

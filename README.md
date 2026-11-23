@@ -1,4 +1,4 @@
-# Etrady Public · v0.3.2（单机智能外贸单据、AI 询盘与内置 WTransor 翻译工作台）
+# Etrady Public · v0.3.3（单机智能外贸单据、AI 询盘与内置 WTransor 翻译工作台）
 
 Etrady Public 是一款**本地优先（Local-First）、完全单机运行**的外贸业务单据、AI 询盘提取、混装装箱核算与内置 WhatsApp 实时翻译（WTransor 0.1.9 内核）桌面工作台。
 
@@ -81,10 +81,15 @@ npm run pack:mac
 npm run pack:win
 ```
 
-### v0.3.2 安装包输出路径
-- macOS Apple Silicon (`arm64`): `release/Etrady-Public-0.3.2-mac-arm64.dmg`
-- macOS Intel (`x64`): `release/Etrady-Public-0.3.2-mac-x64.dmg`
-- Windows (`x64`): `release/Etrady-Public-0.3.2-win-x64.exe`
+### v0.3.3 安装包输出路径
+- macOS Apple Silicon (`arm64`): `release/Etrady-Public-0.3.3-mac-arm64.dmg`
+- macOS Intel (`x64`): `release/Etrady-Public-0.3.3-mac-x64.dmg`
+- Windows (`x64`): `release/Etrady-Public-0.3.3-win-x64.exe`
+
+### v0.3.3 模型端点解析、密钥保护与错误提示修复
+- **Base URL 与完整 Endpoint 统一解析**：支持用户填写 Base URL（如 `https://api.deepseek.com/`、`https://api.deepseek.com/v1/`、`https://api.moonshot.cn/v1`、`http://127.0.0.1:11434/v1`）或完整端点（如 `https://api.deepseek.com/chat/completions`、`http://127.0.0.1:11434/api/chat`），自动补全目标路径且不重复拼接；DeepSeek 默认预设对齐官方文档 `https://api.deepseek.com/chat/completions` 与 `deepseek-flash`，并同时兼容本地 Ollama 原生 `/api/chat` 与 OpenAI 兼容 `/v1/chat/completions`。
+- **绝不静默破坏已存 API Key**：同域名下修改路径/尾斜杠或临时切回离线模式均保留现有加密密钥；跨域名切换且未填新密钥时拒绝保存并提示用户确认，避免密钥误发或静默丢失。
+- **HTTP 404 可操作诊断与非公网地址加固**：404 时明确提示实际请求端点与模型名排查方向；`validateURL` 在配置保存与解析阶段即拦截私网/回环/链路本地 IP（如 `127.0.0.1`、`169.254.169.254`、`10.x`、`192.168.x`、`[::ffff:127.0.0.1]`）及内网域名。
 
 ### v0.3.1 – v0.3.2 询盘商品行防漏项与多规格区分加固
 - **单行与分行无静默漏项**：支持混合有/无数量单行（如 `AB-12 x 100 pcs, CD-34 x 200 pcs and EF-56.`）与分行 `Model`/`Quantity` 切换及文末冲刷，缺数量商品保留 `quantity: null` 与原文引证并提示人工补数，禁止静默转为不完整报价单。

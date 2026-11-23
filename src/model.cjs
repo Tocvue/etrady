@@ -9,15 +9,141 @@ const { locallyExtract, mergeModel } = require("./inquiry.cjs");
 
 const sampleConfig = {
   mode: "rules",
-  provider: "custom",
+  provider: "deepseek",
   endpoint: "",
   model: "",
   proxy: "",
-  target: "en",
+  nativeLang: "zh-CN",
+  target: "auto",
+  onlineConsent: false,
   translationEnabled: false,
   autoIncoming: true,
   autoOutgoing: true,
 };
+
+const PROVIDER_PRESETS = {
+  deepseek: {
+    endpoint: "https://api.deepseek.com/chat/completions",
+    model: "deepseek-flash",
+    mode: "online",
+  },
+  kimi: {
+    endpoint: "https://api.moonshot.cn/v1/chat/completions",
+    model: "moonshot-v1-8k",
+    mode: "online",
+  },
+  glm: {
+    endpoint: "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    model: "glm-4-flash",
+    mode: "online",
+  },
+  openai: {
+    endpoint: "https://api.openai.com/v1/chat/completions",
+    model: "gpt-4o-mini",
+    mode: "online",
+  },
+  ollama: {
+    endpoint: "http://127.0.0.1:11434/api/chat",
+    model: "qwen2.5:7b",
+    mode: "local",
+  },
+};
+
+function safeOrigin(raw) {
+  try {
+    return raw ? new URL(raw).origin : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Resolve a user-configured Base URL or full completion endpoint into the actual POST URL
+ * and wire protocol ("openai-chat" vs "ollama-native") without duplicating paths or weakening
+ * URL security boundaries.
+ */
+function resolveEndpoint(rawEndpoint, { mode = "online", provider = "custom" } = {}) {
+  const local = mode === "local";
+  const raw = trim(rawEndpoint, 1600);
+  if (!raw) throw new Error("请填写模型 API 地址。");
+  const url = validateURL(raw, local);
+  if (url.search) throw new Error("模型地址请去掉查询参数。");
+
+  const normPath = (url.pathname || "/").replace(/\/{2,}/g, "/").replace(/\/+$/, "");
+  const prov = String(provider || "custom").trim().toLowerCase();
+  const host = url.hostname.toLowerCase();
+
+  let resolvedPath = "";
+  let protocol = "openai-chat";
+
+  if (local) {
+    if (/\/api\/chat$/i.test(normPath)) {
+      resolvedPath = normPath;
+      protocol = "ollama-native";
+    } else if (/\/api$/i.test(normPath)) {
+      resolvedPath = `${normPath}/chat`;
+      protocol = "ollama-native";
+    } else if (/\/chat\/completions$/i.test(normPath) || /\/completions$/i.test(normPath)) {
+      resolvedPath = normPath;
+      protocol = "openai-chat";
+    } else if (normPath === "") {
+      if (prov === "ollama" || url.port === "11434") {
+        resolvedPath = "/api/chat";
+        protocol = "ollama-native";
+      } else {
+        resolvedPath = "/v1/chat/completions";
+        protocol = "openai-chat";
+      }
+    } else {
+      resolvedPath = `${normPath}/chat/completions`;
+      protocol = "openai-chat";
+    }
+  } else {
+    protocol = "openai-chat";
+    if (/\/chat\/completions$/i.test(normPath) || /\/completions$/i.test(normPath) || /\/api\/chat$/i.test(normPath)) {
+      resolvedPath = normPath;
+    } else if (normPath === "") {
+      if (host === "api.deepseek.com" || prov === "deepseek") {
+        resolvedPath = "/chat/completions";
+      } else if (host === "open.bigmodel.cn" || prov === "glm") {
+        resolvedPath = "/api/paas/v4/chat/completions";
+      } else if (host === "api.openai.com" || host === "api.moonshot.cn" || prov === "openai" || prov === "kimi") {
+        resolvedPath = "/v1/chat/completions";
+      } else {
+        resolvedPath = "/chat/completions";
+      }
+    } else {
+      resolvedPath = `${normPath}/chat/completions`;
+    }
+  }
+
+  const finalUrl = `${url.origin}${resolvedPath}`;
+  const verified = validateURL(finalUrl, local);
+  return {
+    url: verified.toString(),
+    origin: verified.origin,
+    protocol,
+  };
+}
+
+function sanitizeErrorDetail(rawText) {
+  const s = String(rawText || "").trim();
+  if (!s) return "";
+  let msg = "";
+  try {
+    const parsed = JSON.parse(s);
+    msg = parsed?.error?.message || parsed?.message || parsed?.detail || (typeof parsed?.error === "string" ? parsed.error : "");
+  } catch {
+    // Do not dump HTML error pages into toast messages
+    if (!/^</.test(s)) msg = s;
+  }
+  return String(msg || "")
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer ***")
+    .replace(/sk-[A-Za-z0-9_-]{8,}/gi, "sk-***")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 160);
+}
 
 const languages = {
   ZH: ["zh", "简体中文", "Simplified Chinese"],
@@ -82,19 +208,35 @@ function localDetectLanguage(text = "") {
 }
 
 class ModelConfig {
-  constructor(folder, safeStorage) {
+  constructor(folder, safeStorage, options = {}) {
     this.file = path.join(folder, "preferences.json");
     this.safeStorage = safeStorage;
+    this.requestImpl = typeof options.requestImpl === "function" ? options.requestImpl : request;
     const prior = fs.existsSync(this.file) ? JSON.parse(fs.readFileSync(this.file, "utf8")) : {};
     this.config = { ...sampleConfig, ...prior };
   }
 
   status() {
-    const { secret, ...display } = this.config;
+    const { secret, secretOrigin, ...display } = this.config;
     const hasKey = Boolean(secret);
+    const storedOrigin = secretOrigin || safeOrigin(display.endpoint);
+    let resolvedEndpoint = "";
+    let wireProtocol = "";
+    if (display.mode !== "rules" && display.endpoint) {
+      try {
+        const resolved = resolveEndpoint(display.endpoint, { mode: display.mode, provider: display.provider });
+        resolvedEndpoint = resolved.url;
+        wireProtocol = resolved.protocol;
+      } catch {
+        resolvedEndpoint = "";
+      }
+    }
     const canTranslate = display.mode === "local" || (display.mode === "online" && hasKey);
     return {
       ...display,
+      resolvedEndpoint,
+      wireProtocol,
+      keyOrigin: hasKey ? storedOrigin : "",
       hasKey,
       canTranslate,
       translationEnabled: Boolean(display.translationEnabled) && canTranslate,
@@ -104,29 +246,68 @@ class ModelConfig {
     };
   }
 
-  update(input) {
+  update(input = {}) {
     const current = this.config;
     const next = { ...current };
+    // Backfill secretOrigin for legacy v0.3.2 configs BEFORE any endpoint/mode change
+    if (next.secret && !next.secretOrigin) {
+      next.secretOrigin = safeOrigin(current.endpoint);
+    }
     if (input.provider !== undefined) {
       next.provider = trim(input.provider, 40) || "custom";
+    }
+    if (input.removeKey) {
+      delete next.secret;
+      delete next.secretOrigin;
     }
     if (input.mode !== undefined) {
       if (!["rules", "local", "online"].includes(input.mode)) throw new Error("分析模式无效。");
       next.mode = input.mode;
-      next.endpoint = next.mode === "rules" ? "" : validateURL(trim(input.endpoint, 1600), next.mode === "local").toString();
-      next.model = next.mode === "rules" ? "" : trim(input.model, 150);
-      if (next.mode !== "rules" && !next.model) throw new Error("请填写模型名称。");
-      if (next.mode !== "rules" && new URL(next.endpoint).search) throw new Error("模型地址请去掉查询参数。");
-      if (next.mode !== current.mode || next.endpoint !== current.endpoint || input.removeKey) delete next.secret;
-      const key = next.mode === "online" ? trim(input.key, 4096) : "";
-      if (key) {
-        if (!/^[!-~]{8,4096}$/.test(key)) throw new Error("API Key 格式无效。");
+      if (next.mode !== "rules") {
+        const candidateEndpoint = input.endpoint !== undefined ? trim(input.endpoint, 1600) : trim(current.endpoint, 1600);
+        const resolved = resolveEndpoint(candidateEndpoint, { mode: next.mode, provider: next.provider });
+        next.endpoint = validateURL(candidateEndpoint, next.mode === "local").toString();
+        next.model = input.model !== undefined ? trim(input.model, 150) : trim(current.model, 150);
+        if (!next.model) throw new Error("请填写模型名称。");
+
+        const incomingKey = next.mode === "online" ? trim(input.key ?? input.apiKey, 4096) : "";
+        if (next.mode === "online") {
+          const existingOrigin = next.secret ? (next.secretOrigin || safeOrigin(current.endpoint)) : "";
+          if (incomingKey) {
+            if (!/^[!-~]{8,4096}$/.test(incomingKey)) throw new Error("API Key 格式无效。");
+            if (!this.safeStorage.isEncryptionAvailable()) throw new Error("系统安全存储不可用，无法保存密钥。");
+            next.secret = this.safeStorage.encryptString(incomingKey).toString("base64");
+            next.secretOrigin = resolved.origin;
+          } else if (next.secret && existingOrigin && existingOrigin !== resolved.origin) {
+            // Never silently destroy the user's existing API key OR leak it to a different origin!
+            throw new Error(
+              `API 服务域名已变更（原：${existingOrigin} → 新：${resolved.origin}）。为防止密钥误发或静默丢失，请填写新服务商的 API Key，或先点击「清空已存密钥」后再切换。`
+            );
+          } else if (next.secret && !existingOrigin) {
+            throw new Error("检测到已存密钥缺少原服务域名绑定，请重新填写 API Key 或先清空已存密钥后再保存。");
+          } else if (next.secret && existingOrigin === resolved.origin) {
+            next.secretOrigin = resolved.origin;
+          }
+        }
+      }
+    } else if (next.mode === "online" && !input.removeKey) {
+      const incomingKey = trim(input.key ?? input.apiKey, 4096);
+      if (incomingKey) {
+        if (!/^[!-~]{8,4096}$/.test(incomingKey)) throw new Error("API Key 格式无效。");
         if (!this.safeStorage.isEncryptionAvailable()) throw new Error("系统安全存储不可用，无法保存密钥。");
-        next.secret = this.safeStorage.encryptString(key).toString("base64");
+        next.secret = this.safeStorage.encryptString(incomingKey).toString("base64");
+        next.secretOrigin = safeOrigin(next.endpoint) || next.secretOrigin || "";
       }
     }
     if (input.proxy !== undefined) next.proxy = normalizeProxy(input.proxy);
     if (input.target !== undefined) next.target = (input.target === "auto" || byLocale[input.target]) ? input.target : "en";
+    if (input.nativeLang !== undefined) {
+      const nl = trim(input.nativeLang, 20);
+      next.nativeLang = byLocale[nl] ? nl : "zh-CN";
+    }
+    if (input.onlineConsent !== undefined || input.consent !== undefined) {
+      next.onlineConsent = Boolean(input.onlineConsent ?? input.consent);
+    }
     if (input.translationEnabled !== undefined) next.translationEnabled = Boolean(input.translationEnabled);
     if (input.autoIncoming !== undefined) next.autoIncoming = Boolean(input.autoIncoming);
     if (input.autoOutgoing !== undefined) next.autoOutgoing = Boolean(input.autoOutgoing);
@@ -136,20 +317,26 @@ class ModelConfig {
   }
 
   async complete(instruction, payload, maxTokens, allowOnline) {
-    const { mode, endpoint, model, secret } = this.config;
+    const { mode, provider, endpoint, model, secret, secretOrigin } = this.config;
     if (mode === "rules") throw new Error("请在设置中配置本地或在线模型。");
     if (mode === "online" && !allowOnline) throw new Error("请先确认本次在线模型调用。");
+    const resolved = resolveEndpoint(endpoint, { mode, provider });
     let key = "";
     if (mode === "online") {
       if (!secret || !this.safeStorage.isEncryptionAvailable()) throw new Error("请先保存在线模型 API Key。");
+      const boundOrigin = secretOrigin || safeOrigin(endpoint);
+      if (boundOrigin && boundOrigin !== resolved.origin) {
+        throw new Error("当前已存 API Key 与目标服务域名不匹配，请重新核对 API 地址与密钥。");
+      }
       try { key = this.safeStorage.decryptString(Buffer.from(secret, "base64")); } catch { throw new Error("无法读取系统保存的 API Key，请重新配置。"); }
     }
     const local = mode === "local";
+    const isOllamaNative = resolved.protocol === "ollama-native";
     const messages = [{ role: "system", content: instruction }, { role: "user", content: JSON.stringify(payload) }];
-    const body = local
+    const body = isOllamaNative
       ? { model, messages, stream: false, format: "json", options: { num_predict: maxTokens, temperature: 0.1 } }
       : { model, messages, stream: false, max_tokens: maxTokens, response_format: { type: "json_object" } };
-    const response = await request(endpoint, {
+    const response = await this.requestImpl(resolved.url, {
       local,
       method: "POST",
       timeout: local ? 120_000 : 55_000,
@@ -157,10 +344,28 @@ class ModelConfig {
       headers: { "Content-Type": "application/json", ...(key ? { Authorization: "Bearer " + key } : {}) },
       body: JSON.stringify(body),
     });
-    if (response.status !== 200) throw new Error("模型请求失败（HTTP " + response.status + "）。");
+    if (response.status !== 200) {
+      const detail = sanitizeErrorDetail(response.text);
+      if (response.status === 404) {
+        throw new Error(
+          `模型请求失败（HTTP 404）：端点路径或模型名称不存在。当前请求地址为 ${resolved.url}，模型为 ${model}` +
+          (detail ? `（服务端返回：${detail}）` : "") +
+          `。请检查 API 地址（如 DeepSeek 官方端点为 https://api.deepseek.com/chat/completions）与模型名称是否正确。`
+        );
+      }
+      if (response.status === 401 || response.status === 403) {
+        throw new Error(
+          `模型鉴权失败（HTTP ${response.status}）：请检查 API Key 是否有效或具备模型 ${model} 的访问权限` +
+          (detail ? `（${detail}）` : "") + "。"
+        );
+      }
+      throw new Error(`模型请求失败（HTTP ${response.status}）${detail ? `：${detail}` : "。"}`);
+    }
     try {
       const result = JSON.parse(response.text);
-      const text = local ? result.message?.content : result.choices?.[0]?.message?.content;
+      const text = isOllamaNative
+        ? (result.message?.content ?? result.choices?.[0]?.message?.content)
+        : (result.choices?.[0]?.message?.content ?? result.message?.content);
       return JSON.parse(String(text || "").trim().replace(/^```(?:json)?\s*|\s*```$/gi, ""));
     } catch {
       throw new Error("模型未返回完整的 JSON 结果。");
@@ -253,4 +458,4 @@ class ModelConfig {
   }
 }
 
-module.exports = { ModelConfig, normalizeProxy, localDetectLanguage };
+module.exports = { ModelConfig, PROVIDER_PRESETS, resolveEndpoint, normalizeProxy, localDetectLanguage };

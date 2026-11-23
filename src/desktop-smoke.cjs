@@ -704,16 +704,104 @@ async function run({ app, win, store, model, wa, renderPdf, renderPackingPdf, ru
   };
 
   // Simulated WTransor 0.1.9 test (clearly marked as local simulated WhatsApp Web harness, NOT live QR login)
+  // Also verifies v0.3.3 AI Settings UI (DeepSeek preset, live resolved endpoint preview, same-origin secret preservation, cross-origin guard)
+  // and BOTH Ollama native (/api/chat) + OpenAI-compatible Base URL (/v1/ -> /v1/chat/completions) + HTTP 404 hint!
+  await wc.executeJavaScript(`(() => {
+    window.__etradyApp.switchView("ai-settings");
+    const prov = document.querySelector("#aiProviderSelect");
+    prov.value = "deepseek";
+    prov.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  const dsPresetUi = await wc.executeJavaScript(`({
+    mode: document.querySelector("#aiModeSelect").value,
+    endpoint: document.querySelector("#aiEndpointInput").value,
+    model: document.querySelector("#aiModelInput").value,
+    hint: document.querySelector("#aiResolvedEndpointHint").textContent,
+  })`);
+  assert.equal(dsPresetUi.mode, "online");
+  assert.equal(dsPresetUi.endpoint, "https://api.deepseek.com/chat/completions");
+  assert.equal(dsPresetUi.model, "deepseek-flash");
+  assert.match(dsPresetUi.hint, /https:\/\/api\.deepseek\.com\/chat\/completions/);
+
+  // Typing trailing-slash Base URL "https://api.deepseek.com/" shows resolved "/chat/completions" live
+  await wc.executeJavaScript(`(() => {
+    const ep = document.querySelector("#aiEndpointInput");
+    ep.value = "https://api.deepseek.com/";
+    ep.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  const dsBaseHint = await wc.executeJavaScript(`document.querySelector("#aiResolvedEndpointHint").textContent`);
+  assert.match(dsBaseHint, /https:\/\/api\.deepseek\.com\/chat\/completions/);
+
+  // Save fictional DeepSeek key on Base URL -> edit path on SAME origin -> key preserved! Cross-origin without key -> rejected & key preserved!
+  const v033SecretFlow = await wc.executeJavaScript(`(async () => {
+    const s1 = await window.etrady.run("ai", {
+      mode: "online",
+      provider: "deepseek",
+      endpoint: "https://api.deepseek.com/",
+      model: "deepseek-flash",
+      apiKey: "sk-fictional-smoke-key-123456",
+      onlineConsent: true,
+      translationEnabled: true,
+    });
+    const s2 = await window.etrady.run("ai", {
+      mode: "online",
+      provider: "deepseek",
+      endpoint: "https://api.deepseek.com/chat/completions",
+      model: "deepseek-flash",
+      apiKey: "",
+      onlineConsent: true,
+      translationEnabled: true,
+    });
+    let crossOriginErr = "";
+    try {
+      await window.etrady.run("ai", {
+        mode: "online",
+        provider: "openai",
+        endpoint: "https://api.openai.com/v1/",
+        model: "gpt-4o-mini",
+        apiKey: "",
+      });
+    } catch (e) {
+      crossOriginErr = e.message;
+    }
+    const afterReject = await window.etrady.run("prefs");
+    await window.etrady.run("ai", { removeKey: true });
+    const afterRemove = await window.etrady.run("prefs");
+    return {
+      s1HasKey: s1.ai.hasKey,
+      s1Resolved: s1.ai.resolvedEndpoint,
+      s2HasKey: s2.ai.hasKey,
+      crossOriginErr,
+      afterRejectHasKey: afterReject.hasKey,
+      afterRejectEndpoint: afterReject.endpoint,
+      afterRemoveHasKey: afterRemove.hasKey,
+    };
+  })()`);
+  assert.equal(v033SecretFlow.s1HasKey, true);
+  assert.equal(v033SecretFlow.s1Resolved, "https://api.deepseek.com/chat/completions");
+  assert.equal(v033SecretFlow.s2HasKey, true, "Same-origin path edit must preserve saved API key");
+  assert.match(v033SecretFlow.crossOriginErr, /API 服务域名已变更/);
+  assert.equal(v033SecretFlow.afterRejectHasKey, true, "Rejected cross-origin change must leave existing secret intact");
+  assert.equal(v033SecretFlow.afterRejectEndpoint, "https://api.deepseek.com/chat/completions");
+  assert.equal(v033SecretFlow.afterRemoveHasKey, false);
+
   let translateCalls = 0;
+  const mockApiPaths = [];
   const mockServer = http.createServer((req, res) => {
     if (req.method === "GET" && req.url.startsWith("/mock-whatsapp")) {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(MOCK_WHATSAPP_HTML);
       return;
     }
+    mockApiPaths.push(req.url);
     let body = "";
     req.on("data", chunk => { body += chunk; });
     req.on("end", () => {
+      if (req.url !== "/api/chat" && req.url !== "/v1/chat/completions") {
+        res.writeHead(404, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: { message: "route not found" } }));
+        return;
+      }
       const parsed = JSON.parse(body || "{}");
       const sys = parsed.messages?.[0]?.content || "";
       let content;
@@ -728,7 +816,11 @@ async function run({ app, win, store, model, wa, renderPdf, renderPackingPdf, ru
           : JSON.stringify({ source_language: "ZH", translation: "Hola Liam, hemos preparado la cotización escalonada para TV-210 y TV-360." });
       }
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ message: { content } }));
+      if (req.url === "/v1/chat/completions") {
+        res.end(JSON.stringify({ choices: [{ message: { content } }] }));
+      } else {
+        res.end(JSON.stringify({ message: { content } }));
+      }
     });
   });
   await new Promise(resolve => mockServer.listen(0, "127.0.0.1", resolve));
@@ -768,11 +860,47 @@ async function run({ app, win, store, model, wa, renderPdf, renderPackingPdf, ru
     await waitFor(viewWc, `document.querySelectorAll(".wtx-translation .wtx-body").length === 2`);
     assert.equal(translateCalls, 2, "History cache must prevent duplicate translation requests");
 
-    // Draft preview & Lexical replacement
+    // Switch to OpenAI-compatible Base URL WITH trailing slash ("/v1/") -> resolves to "/v1/chat/completions" for draft translation!
+    await wc.executeJavaScript(`
+      window.etrady.run("ai", {
+        mode: "local",
+        provider: "ollama",
+        endpoint: "http://127.0.0.1:${port}/v1/",
+        model: "deepseek-flash",
+        onlineConsent: true,
+        translationEnabled: true,
+        autoIncoming: true,
+        autoOutgoing: true,
+        target: "auto",
+      });
+    `);
+    // Draft preview & Lexical replacement via OpenAI-compatible resolved "/v1/chat/completions"
     await wa.action("draft");
     await waitFor(viewWc, `Boolean(document.querySelector("#wtx-preview")?.textContent?.includes("Hola Liam"))`);
     await viewWc.executeJavaScript(`document.querySelector("#wtx-replace-btn")?.click()`);
     await waitFor(viewWc, `document.querySelector("#lexical-composer")?.textContent?.includes("Hola Liam")`);
+    assert.ok(mockApiPaths.includes("/api/chat"));
+    assert.ok(mockApiPaths.includes("/v1/chat/completions"));
+
+    // Verify 404 diagnostic hint via IPC translate on missing path
+    const err404 = await wc.executeJavaScript(`(async () => {
+      await window.etrady.run("ai", {
+        mode: "local",
+        provider: "custom",
+        endpoint: "http://127.0.0.1:${port}/nonexistent-base/",
+        model: "deepseek-flash",
+        onlineConsent: true,
+      });
+      try {
+        await window.etrady.run("translate", { text: "测试 404 错误提示", target: "en" });
+        return "UNEXPECTED_SUCCESS";
+      } catch (e) {
+        return e.message;
+      }
+    })()`);
+    assert.match(err404, /HTTP 404/);
+    assert.match(err404, /nonexistent-base\/chat\/completions/);
+    assert.match(err404, /deepseek-flash/);
 
     await wc.executeJavaScript(`window.etrady.run("ai", { mode: "rules" })`);
   } finally {
@@ -782,7 +910,7 @@ async function run({ app, win, store, model, wa, renderPdf, renderPackingPdf, ru
   console.log(
     JSON.stringify({
       ok: true,
-      version: "0.3.2",
+      version: "0.3.3",
       cleanWorkspaceZeroDemoPollution: true,
       mapleZeroFabricationVerified: true,
       sameSkuConflictBlockedAndResolved: true,
@@ -795,6 +923,7 @@ async function run({ app, win, store, model, wa, renderPdf, renderPackingPdf, ru
       v032SameSkuTwoSpecsSameQtyPdfVerified: true,
       v032SameSkuPartialMissingArchiveAndPdfVerified: true,
       v032MultiLineTwoSpecsPartialMissingVerified: true,
+      v033EndpointResolutionSecretPreservationAnd404HintVerified: true,
       csvPreviewVerified: true,
       actualPdfPages: {
         mapleEurQuote: maplePdfInfo.numPages,

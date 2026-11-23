@@ -12,13 +12,21 @@
     ],
     "local_example": {
       "mode": "local",
+      "provider": "ollama",
       "endpoint": "http://127.0.0.1:11434/api/chat",
+      "model": "qwen2.5:7b"
+    },
+    "local_openai_compat_example": {
+      "mode": "local",
+      "provider": "ollama",
+      "endpoint": "http://127.0.0.1:11434/v1",
       "model": "qwen2.5:7b"
     },
     "online_example": {
       "mode": "online",
-      "endpoint": "https://api.example.com/v1/chat/completions",
-      "model": "gpt-4o-mini"
+      "provider": "deepseek",
+      "endpoint": "https://api.deepseek.com/chat/completions",
+      "model": "deepseek-flash"
     },
     "proxy_example": "http://127.0.0.1:7890 or socks5://127.0.0.1:7891"
   }
