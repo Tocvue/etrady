@@ -1354,7 +1354,9 @@ function handlers() {
       if (input?.createQuote) {
         const missingQtyItems = (inq.items || []).filter(it => optNum(it.quantity) == null || !(optNum(it.quantity) > 0));
         if (missingQtyItems.length) {
-          const names = missingQtyItems.map(it => it.sku || it.model || "未命名商品").join("、");
+          const names = missingQtyItems
+            .map(it => `${it.sku || it.model || "未命名商品"}${it.specification || it.spec ? `（${it.specification || it.spec}）` : ""}`)
+            .join("、");
           throw new Error(`商品「${names}」缺少采购数量，请先人工补充数量后再转为报价单（可先点击「确认保存客户与询盘档案」暂存待跟进）。`);
         }
       }
@@ -1595,7 +1597,7 @@ async function createWorkspace() {
     minWidth: 1024,
     minHeight: 700,
     show: false,
-    title: "Etrady 外贸智能工作台 · v0.3.1",
+    title: "Etrady 外贸智能工作台 · v0.3.2",
     icon: path.join(__dirname, "../build/icon.png"),
     webPreferences: windowOptions("preload.cjs"),
   });

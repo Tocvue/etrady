@@ -1336,16 +1336,20 @@ Items:
         // Sync top-level draft.quantity if all item conflicts are now resolved
         const stillHasItemConflict = analysis.items.some(i => i.conflict);
         if (!stillHasItemConflict) {
-          const summaryQty = analysis.items.map(i => `${i.quantity} ${(i.unit || "pcs").toLowerCase()}`).join(", ");
+          const summaryQty = analysis.items
+            .filter(i => i.quantity != null && i.quantity > 0)
+            .map(i => `${i.quantity} ${(i.unit || "pcs").toLowerCase()}`)
+            .join(", ");
           analysis.draft.quantity = summaryQty;
           if (analysis.fields?.quantity) {
             analysis.fields.quantity.value = summaryQty;
             analysis.fields.quantity.unresolvedConflict = false;
           }
-          state.currentInquiry.confirmedFields.quantity = true;
+          state.currentInquiry.confirmedFields.quantity = Boolean(summaryQty);
         }
         renderInquiryAnalysisResult();
-        showToast(`已裁决型号「${row.sku}」数量为 ${opt.quantity} ${opt.unit || "pcs"}`);
+        const specSuffix = row.specification ? `（${row.specification}）` : "";
+        showToast(`已裁决型号「${row.sku}${specSuffix}」数量为 ${opt.quantity} ${opt.unit || "pcs"}`);
       });
     });
 
@@ -1356,6 +1360,9 @@ Items:
         if (!row || !Array.isArray(row.quantityOptions) || row.quantityOptions.length < 2) return;
         const expanded = row.quantityOptions.map(opt => ({
           ...row,
+          specification: opt.spec || row.specification || "",
+          spec: opt.spec || row.spec || "",
+          specQuote: opt.specQuote || row.specQuote || "",
           quantity: opt.quantity,
           unit: (opt.unit || row.unit || "PCS").toUpperCase(),
           quantityQuote: opt.quantityQuote || opt.quote || "",
@@ -1368,13 +1375,16 @@ Items:
         analysis.items.splice(idx, 1, ...expanded);
         const stillHasItemConflict = analysis.items.some(i => i.conflict);
         if (!stillHasItemConflict) {
-          const summaryQty = analysis.items.map(i => `${i.quantity} ${(i.unit || "pcs").toLowerCase()}`).join(", ");
+          const summaryQty = analysis.items
+            .filter(i => i.quantity != null && i.quantity > 0)
+            .map(i => `${i.quantity} ${(i.unit || "pcs").toLowerCase()}`)
+            .join(", ");
           analysis.draft.quantity = summaryQty;
           if (analysis.fields?.quantity) {
             analysis.fields.quantity.value = summaryQty;
             analysis.fields.quantity.unresolvedConflict = false;
           }
-          state.currentInquiry.confirmedFields.quantity = true;
+          state.currentInquiry.confirmedFields.quantity = Boolean(summaryQty);
         }
         renderInquiryAnalysisResult();
         showToast(`已将「${row.sku}」拆分为 ${expanded.length} 条独立商品行`);
@@ -1413,8 +1423,11 @@ Items:
     if (convertToQuote) {
       const missingQtyRows = (analysis.items || []).filter(it => optNum(it.quantity) == null || !(optNum(it.quantity) > 0));
       if (missingQtyRows.length) {
+        const label = missingQtyRows
+          .map(i => `${i.sku || i.model || "未命名"}${i.specification ? `（${i.specification}）` : ""}`)
+          .join("、");
         showToast(
-          `商品「${missingQtyRows.map(i => i.sku || i.model || "未命名").join("、")}」缺少采购数量，请先人工补充数量后再转为报价单（可先仅保存询盘档案待跟进）！`,
+          `商品「${label}」缺少采购数量，请先人工补充数量后再转为报价单（可先仅保存询盘档案待跟进）！`,
           true
         );
         return;

@@ -1,7 +1,7 @@
 {
   "name": "etrady-public",
   "productName": "Etrady Public",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Local-first foreign trade document workspace, AI inquiry workbench, mixed-carton packing & built-in WTransor 0.1.9 WhatsApp translation",
   "private": true,
   "license": "MIT",

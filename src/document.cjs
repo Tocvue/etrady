@@ -181,15 +181,18 @@ function dutiesClause(incoterm = "") {
 }
 
 function documentProtectionClauses(o = {}) {
-  const term = fullIncoterm(o.incoterm, o.namedPlace || o.originPort || "Shenzhen, China");
-  const code = incotermCode(term) || "FCA";
+  const term = fullIncoterm(o.incoterm, o.namedPlace || o.originPort || "");
+  const code = incotermCode(term);
+  const tradeBody = term
+    ? `The transaction is based on ${term}. Risk, delivery point and cost allocation follow the selected Incoterms® 2020 rule and named place. ${dutiesClause(term)}`
+    : `Trade term (Incoterms® 2020) and named place are to be confirmed in writing prior to order confirmation. Risk, delivery point and cost allocation follow the mutually confirmed Incoterms® 2020 rule and named place. ${dutiesClause("")}`;
   const exwText = code === "EXW"
     ? "Under EXW, the buyer or its appointed forwarder is responsible for pickup, loading, export and import clearance, freight, insurance, destination handling, duties, taxes and all related charges from the named place."
     : "This notice applies only if EXW is selected. Under EXW, the buyer or its appointed forwarder is responsible for pickup, loading, export and import clearance, freight, insurance, destination handling, duties, taxes and all related charges from the named place.";
   return [
     {
       title: "TRADE, DELIVERY & TAX RESPONSIBILITY",
-      body: `The transaction is based on ${term}. Risk, delivery point and cost allocation follow the selected Incoterms® 2020 rule and named place. ${dutiesClause(term)}`,
+      body: tradeBody,
     },
     {
       title: "EXW Trade Term Notice:",

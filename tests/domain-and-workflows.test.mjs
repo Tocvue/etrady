@@ -644,7 +644,7 @@ test("v0.2.0 Original Etrady feature parity: 10 doc types, 20 themes, 8 language
 
   // 5. JSON backup & restore
   const backupSnap = store.exportBackup();
-  assert.equal(backupSnap.version, "0.3.1");
+  assert.equal(backupSnap.version, "0.3.2");
   assert.equal(backupSnap.products.length, 2);
   const tempDir2 = fs.mkdtempSync(path.join(os.tmpdir(), "etrady-v020-restore-"));
   const store2 = new Store(tempDir2);
@@ -1087,4 +1087,213 @@ test("v0.3.1 Case 3: subsequent conflicting Quantity after Specification enters 
   assert.equal(crossSourceRes.items[0].quantity, null);
   assert.equal(crossSourceRes.itemConflicts.length, 1);
   assert.deepEqual(crossSourceRes.items[0].quantityOptions.map(o => o.quantity), [100, 200]);
+});
+
+test("v0.3.2 Case 1: same SKU with different specs and SAME (or different) quantities preserves every spec row without merging", () => {
+  // Same model, different specs, SAME quantity (100 pcs each)
+  const sameQty = locallyExtract(
+    [{
+      kind: "whatsapp",
+      label: "同型号同数量不同规格",
+      text: "ZX-500 | 100 pcs | EU plug\nZX-500 | 100 pcs | US plug",
+    }],
+    [],
+    []
+  );
+  assert.equal(sameQty.items.length, 2);
+  assert.deepEqual(
+    sameQty.items.map(i => ({ model: i.model, spec: i.spec, quantity: i.quantity, conflict: Boolean(i.conflict), missing: Boolean(i.missingQuantity) })),
+    [
+      { model: "ZX-500", spec: "EU plug", quantity: 100, conflict: false, missing: false },
+      { model: "ZX-500", spec: "US plug", quantity: 100, conflict: false, missing: false },
+    ]
+  );
+  assert.equal(sameQty.itemConflicts.length, 0);
+  assert.equal(sameQty.missingQuantityItems.length, 0);
+  assert.equal(sameQty.manualReview.length, 0);
+
+  // Reversed order preserves both
+  const reversedSameQty = locallyExtract(
+    [{
+      kind: "whatsapp",
+      label: "反序同数量不同规格",
+      text: "ZX-500 | 100 pcs | US plug\nZX-500 | 100 pcs | EU plug",
+    }],
+    [],
+    []
+  );
+  assert.deepEqual(
+    reversedSameQty.items.map(i => [i.model, i.spec, i.quantity]),
+    [["ZX-500", "US plug", 100], ["ZX-500", "EU plug", 100]]
+  );
+
+  // Same model, different specs, DIFFERENT quantities -> both preserved with zero false conflict
+  const diffQty = locallyExtract(
+    [{
+      kind: "whatsapp",
+      label: "同型号不同数量不同规格",
+      text: "ZX-500 | 120 pcs | EU plug\nZX-500 | 500 pcs | US plug",
+    }],
+    [],
+    []
+  );
+  assert.equal(diffQty.items.length, 2);
+  assert.equal(diffQty.itemConflicts.length, 0);
+  assert.deepEqual(
+    diffQty.items.map(i => [i.model, i.spec, i.quantity]),
+    [["ZX-500", "EU plug", 120], ["ZX-500", "US plug", 500]]
+  );
+});
+
+test("v0.3.2 Case 2: same SKU with different specs and partial missing quantity (pipe, multi-line, and reversed orders) retains missing-qty spec row & manualReview", () => {
+  // Pipe format: EU plug has 100 pcs, US plug misses quantity
+  const pipePartial = locallyExtract(
+    [{
+      kind: "whatsapp",
+      label: "管道行缺数量",
+      text: "ZX-500 | 100 pcs | EU plug\nZX-500 | US plug",
+    }],
+    [],
+    []
+  );
+  assert.equal(pipePartial.items.length, 2);
+  assert.deepEqual(
+    pipePartial.items.map(i => ({ model: i.model, spec: i.spec, quantity: i.quantity, missing: Boolean(i.missingQuantity) })),
+    [
+      { model: "ZX-500", spec: "EU plug", quantity: 100, missing: false },
+      { model: "ZX-500", spec: "US plug", quantity: null, missing: true },
+    ]
+  );
+  assert.equal(pipePartial.items[1].specQuote, "ZX-500 | US plug");
+  assert.equal(pipePartial.missingQuantityItems.length, 1);
+  assert.ok(pipePartial.manualReview.some(m => m.reason.includes("ZX-500（US plug）")));
+  assert.ok(pipePartial.questions.some(q => q.includes("ZX-500（US plug）")));
+
+  // Reversed pipe order: missing-qty spec first, complete spec second
+  const pipeReversed = locallyExtract(
+    [{
+      kind: "whatsapp",
+      label: "反序管道行缺数量",
+      text: "ZX-500 | US plug\nZX-500 | 100 pcs | EU plug",
+    }],
+    [],
+    []
+  );
+  assert.deepEqual(
+    pipeReversed.items.map(i => ({ model: i.model, spec: i.spec, quantity: i.quantity, missing: Boolean(i.missingQuantity) })),
+    [
+      { model: "ZX-500", spec: "US plug", quantity: null, missing: true },
+      { model: "ZX-500", spec: "EU plug", quantity: 100, missing: false },
+    ]
+  );
+  assert.ok(pipeReversed.manualReview.some(m => m.reason.includes("ZX-500（US plug）")));
+
+  // Multi-line format: Model: AB-12 / Qty: 100 / Spec: red / Model: AB-12 / Spec: blue
+  const multiLinePartial = locallyExtract(
+    [{
+      kind: "text",
+      label: "分行同型号不同规格缺数量",
+      text: "Model: AB-12\nQuantity: 100 pcs\nSpecification: red\nModel: AB-12\nSpecification: blue",
+    }],
+    [],
+    []
+  );
+  assert.equal(multiLinePartial.items.length, 2);
+  assert.deepEqual(
+    multiLinePartial.items.map(i => ({ model: i.model, spec: i.spec, quantity: i.quantity, missing: Boolean(i.missingQuantity) })),
+    [
+      { model: "AB-12", spec: "red", quantity: 100, missing: false },
+      { model: "AB-12", spec: "blue", quantity: null, missing: true },
+    ]
+  );
+  assert.equal(multiLinePartial.groups.spec.status, "found");
+  assert.equal(multiLinePartial.fields.spec, "red, blue");
+  assert.equal(multiLinePartial.items[1].specQuote, "Specification: blue");
+  assert.ok(multiLinePartial.manualReview.some(m => m.reason.includes("AB-12（blue）")));
+
+  // Multi-line reversed: blue (missing qty) first, red (100 pcs) second
+  const multiLineReversed = locallyExtract(
+    [{
+      kind: "text",
+      label: "反序分行同型号不同规格缺数量",
+      text: "Model: AB-12\nSpecification: blue\nModel: AB-12\nQuantity: 100 pcs\nSpecification: red",
+    }],
+    [],
+    []
+  );
+  assert.deepEqual(
+    multiLineReversed.items.map(i => ({ model: i.model, spec: i.spec, quantity: i.quantity, missing: Boolean(i.missingQuantity) })),
+    [
+      { model: "AB-12", spec: "blue", quantity: null, missing: true },
+      { model: "AB-12", spec: "red", quantity: 100, missing: false },
+    ]
+  );
+  assert.equal(multiLineReversed.groups.spec.status, "found");
+});
+
+test("v0.3.2 Case 3: repeated messages deduplicate per spec, same-spec conflict isolates to that spec, and unspecified-spec ambiguity flags manualReview", () => {
+  // Repeated identical messages across two sources -> deduplicates cleanly to 2 rows (NOT 4, NOT 1)
+  const repeated = locallyExtract(
+    [
+      { kind: "whatsapp", label: "S1", text: "ZX-500 | 100 pcs | EU plug\nZX-500 | 100 pcs | US plug" },
+      { kind: "mail", label: "S2", text: "ZX-500 | 100 pcs | EU plug\nZX-500 | 100 pcs | US plug" },
+    ],
+    [],
+    []
+  );
+  assert.equal(repeated.items.length, 2);
+  assert.deepEqual(
+    repeated.items.map(i => [i.model, i.spec, i.quantity]),
+    [["ZX-500", "EU plug", 100], ["ZX-500", "US plug", 100]]
+  );
+  assert.equal(repeated.itemConflicts.length, 0);
+
+  // Cross-source conflict on ONE spec (EU plug 100 vs 250) while US plug stays 100
+  const oneSpecConflict = locallyExtract(
+    [
+      { kind: "whatsapp", label: "S1", text: "ZX-500 | 100 pcs | EU plug\nZX-500 | 100 pcs | US plug" },
+      { kind: "mail", label: "S2", text: "ZX-500 | 250 pcs | EU plug" },
+    ],
+    [],
+    []
+  );
+  assert.equal(oneSpecConflict.items.length, 2);
+  assert.equal(oneSpecConflict.itemConflicts.length, 1);
+  assert.equal(oneSpecConflict.items[0].spec, "EU plug");
+  assert.equal(oneSpecConflict.items[0].conflict, true);
+  assert.equal(oneSpecConflict.items[0].quantity, null);
+  assert.deepEqual(oneSpecConflict.items[0].quantityOptions.map(o => o.quantity), [100, 250]);
+  assert.equal(oneSpecConflict.items[1].spec, "US plug");
+  assert.equal(Boolean(oneSpecConflict.items[1].conflict), false);
+  assert.equal(oneSpecConflict.items[1].quantity, 100);
+
+  // Multi-line cross-source conflict on ONE spec must NOT falsely mark groups.spec as conflict
+  const multiLineOneSpecConflict = locallyExtract(
+    [
+      { kind: "whatsapp", label: "S1", text: "Model: AB-12\nQuantity: 100 pcs\nSpecification: red\nModel: AB-12\nQuantity: 200 pcs\nSpecification: blue" },
+      { kind: "mail", label: "S2", text: "Model: AB-12\nQuantity: 300 pcs\nSpecification: red" },
+    ],
+    [],
+    []
+  );
+  assert.equal(multiLineOneSpecConflict.items.length, 2);
+  assert.equal(multiLineOneSpecConflict.itemConflicts.length, 1);
+  assert.equal(multiLineOneSpecConflict.groups.spec.status, "found");
+  assert.equal(multiLineOneSpecConflict.groups.quantity.status, "conflict");
+
+  // Unspecified-spec row alongside multiple distinct specs -> preserves all 3 rows + manualReview ambiguity warning
+  const ambiguousUnspec = locallyExtract(
+    [
+      { kind: "whatsapp", label: "S1", text: "ZX-500 | 100 pcs | EU plug\nZX-500 | 100 pcs | US plug" },
+      { kind: "mail", label: "S2", text: "ZX-500 x 300 pcs" },
+    ],
+    [],
+    []
+  );
+  assert.equal(ambiguousUnspec.items.length, 3);
+  assert.deepEqual(
+    ambiguousUnspec.items.map(i => [i.model, i.spec, i.quantity]),
+    [["ZX-500", "EU plug", 100], ["ZX-500", "US plug", 100], ["ZX-500", "", 300]]
+  );
+  assert.ok(ambiguousUnspec.manualReview.some(m => m.reason.includes("多个规格") && m.reason.includes("未标注规格")));
 });

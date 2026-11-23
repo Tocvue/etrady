@@ -82,10 +82,13 @@ function incotermPlace(value = "") {
   const s = String(value || "").replace(/\s*,?\s*Incoterms®?\s*2020\s*$/i, "").trim();
   return s.replace(/^(FCA|EXW|FOB|CIF|DDP|DAP|CPT|CIP|DPU|FAS|CFR)\s*/i, "").replace(/^,\s*/, "").trim();
 }
-function fullIncoterm(value = "", fallback = "Shenzhen, China") {
-  const code = incotermCode(value) || "FCA";
-  const place = incotermPlace(value) || fallback;
-  return `${code} ${place}, Incoterms® 2020`;
+function fullIncoterm(value = "", fallback = "") {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  const code = incotermCode(raw);
+  const place = incotermPlace(raw) || String(fallback || "").trim();
+  if (!code) return raw;
+  return place ? `${code} ${place}, Incoterms® 2020` : `${code}, Incoterms® 2020`;
 }
 
 function contact(input) {

@@ -304,7 +304,16 @@ function locallyExtract(rawSources, products = [], customers = []) {
           }
         }
 
-        if (cells.length >= 3) {
+        const isPipeRow = line.includes("|");
+        if (isPipeRow && cells.length >= 2) {
+          const specCells = cells.filter(c =>
+            c &&
+            !c.toLowerCase().includes(currentModel.toLowerCase()) &&
+            !/^\d+(?:,\d{3})*(?:\.\d+)?(?:\s*(?:pcs?|sets?|units?|个|件|套))?$/i.test(c)
+          );
+          inlineSpec = specCells.join(", ");
+          if (inlineSpec) specQuote = line.slice(0, 450);
+        } else if (!isPipeRow && !modelLabel && (cells.length >= 3 || (cells.length === 2 && fold(cells[0]) === fold(currentModel)))) {
           const specCells = cells.filter(c =>
             c &&
             !c.toLowerCase().includes(currentModel.toLowerCase()) &&
@@ -405,10 +414,13 @@ function locallyExtract(rawSources, products = [], customers = []) {
 }
 
 /**
- * Reconcile extracted line items:
- * - Preserves items with missing quantity (`quantity: null`, `missingQuantity: true`) so NO model is ever silently dropped!
- * - Same model with distinct non-empty specs (e.g. EU plug vs US plug) -> preserves ALL legitimate rows.
- * - Same model with same/empty spec and different quantities -> emits explicit conflict item (`quantity: null`, `conflict: true`, `quantityOptions: [...]`).
+ * Reconcile extracted line items by (model, spec):
+ * - Distinct non-empty specs under the same model (e.g. ZX-500 EU plug vs US plug) are ALWAYS kept as separate rows,
+ *   whether their quantities are identical (100 & 100), different (120 & 500), or partially missing (100 & null)!
+ * - Same (model, spec) with identical quantity repeated across sources deduplicates cleanly.
+ * - Same (model, spec) with different quantities emits an explicit conflict item (`conflict: true`, `quantity: null`, `quantityOptions`).
+ * - Unspecified-spec rows alongside a single spec bucket corroborate (if same qty) or conflict (if different qty).
+ * - Unspecified-spec rows alongside multiple spec buckets are NOT silently merged or discarded: preserved + flagged in `ambiguityWarnings`.
  */
 function reconcileItems(rawItems) {
   const valid = (Array.isArray(rawItems) ? rawItems : []).filter(it => it && it.model);
@@ -430,44 +442,40 @@ function reconcileItems(rawItems) {
   const resolvedItems = [];
   const itemConflicts = [];
   const missingQuantityItems = [];
+  const ambiguityWarnings = [];
 
-  for (const group of byModel.values()) {
-    const withQty = group.filter(g => g.quantity != null && g.quantity > 0);
-    const withoutQty = group.filter(g => g.quantity == null || !(g.quantity > 0));
+  const resolveBucket = (bucketRows, preferredSpec = "") => {
+    const withQty = bucketRows.filter(g => g.quantity != null && g.quantity > 0);
+    const withoutQty = bucketRows.filter(g => g.quantity == null || !(g.quantity > 0));
 
-    // Model appeared ONLY without quantity -> preserve it explicitly with quantity: null & missingQuantity: true!
     if (withQty.length === 0) {
       const first = withoutQty[0];
       const missingItem = {
         ...first,
+        spec: preferredSpec || first.spec || "",
         quantity: null,
         missingQuantity: true,
       };
       resolvedItems.push(missingItem);
       missingQuantityItems.push(missingItem);
-      continue;
+      return;
     }
 
     const distinctQtys = [...new Map(withQty.map(g => [`${g.quantity}|${g.unit || "pcs"}`, g])).values()];
     if (distinctQtys.length === 1) {
       const richest = withQty.slice().sort((a, b) => (b.spec || "").length - (a.spec || "").length)[0];
-      resolvedItems.push({ ...richest, missingQuantity: false });
-      continue;
+      resolvedItems.push({
+        ...richest,
+        spec: preferredSpec || richest.spec || "",
+        missingQuantity: false,
+      });
+      return;
     }
 
-    // Multiple quantities for the same SKU: check if EVERY row has a distinct NON-EMPTY specification (legitimate variants)
-    const allHaveNonEmptySpec = withQty.every(g => fold(g.spec).length > 0);
-    const distinctSpecs = new Set(withQty.map(g => fold(g.spec)));
-    if (allHaveNonEmptySpec && distinctSpecs.size === withQty.length) {
-      resolvedItems.push(...withQty.map(g => ({ ...g, missingQuantity: false })));
-      continue;
-    }
-
-    // Genuine quantity conflict for the same SKU
     const richest = withQty.slice().sort((a, b) => (b.spec || "").length - (a.spec || "").length)[0];
     const conflictItem = {
       model: richest.model,
-      spec: richest.spec || "",
+      spec: preferredSpec || richest.spec || "",
       quantity: null,
       unit: richest.unit || "pcs",
       conflict: true,
@@ -481,7 +489,7 @@ function reconcileItems(rawItems) {
       quantityOptions: distinctQtys.map(d => ({
         quantity: d.quantity,
         unit: d.unit || "pcs",
-        spec: d.spec || "",
+        spec: d.spec || preferredSpec || "",
         sourceId: d.sourceId || "",
         modelQuote: d.modelQuote || d.quote || "",
         quantityQuote: d.quantityQuote || d.quote || "",
@@ -491,25 +499,84 @@ function reconcileItems(rawItems) {
     };
     resolvedItems.push(conflictItem);
     itemConflicts.push(conflictItem);
+  };
+
+  for (const group of byModel.values()) {
+    const specBuckets = new Map();
+    const unspecRows = [];
+    for (const row of group) {
+      const sKey = fold(row.spec);
+      if (sKey) {
+        if (!specBuckets.has(sKey)) specBuckets.set(sKey, []);
+        specBuckets.get(sKey).push(row);
+      } else {
+        unspecRows.push(row);
+      }
+    }
+
+    // Case A: No non-empty specs at all for this model
+    if (specBuckets.size === 0) {
+      resolveBucket(unspecRows);
+      continue;
+    }
+
+    // Case B: Exactly 1 non-empty spec bucket
+    if (specBuckets.size === 1) {
+      const [, specRows] = [...specBuckets.entries()][0];
+      const preferredSpec = specRows[0].spec || "";
+      const unspecWithQty = unspecRows.filter(r => r.quantity != null && r.quantity > 0);
+      // Combine unspecified rows with quantity into the single spec bucket so cross-source qty revision is caught as conflict (or corroboration if identical)
+      resolveBucket([...specRows, ...unspecWithQty], preferredSpec);
+      continue;
+    }
+
+    // Case C: Multiple distinct non-empty spec buckets (e.g. EU plug & US plug) -> resolve EACH spec independently!
+    const specNames = [];
+    for (const specRows of specBuckets.values()) {
+      specNames.push(specRows[0].spec || "");
+      resolveBucket(specRows, specRows[0].spec || "");
+    }
+
+    // If unspecified-spec rows ALSO exist alongside multiple distinct specs, NEVER silently merge or drop them!
+    if (unspecRows.length > 0) {
+      const unspecWithQty = unspecRows.filter(r => r.quantity != null && r.quantity > 0);
+      const targetUnspec = unspecWithQty.length > 0 ? unspecWithQty : unspecRows;
+      resolveBucket(targetUnspec, "");
+      ambiguityWarnings.push({
+        sourceId: targetUnspec[0]?.sourceId || "",
+        reason: `型号 ${group[0].model} 同时存在多个规格（${specNames.join(" / ")}）及未标注规格的记录，系统未擅自合并，请人工核对各行归属。`,
+        quote: targetUnspec.map(r => r.quote).filter(Boolean).join(" / ").slice(0, 450),
+        models: [group[0].model],
+      });
+    }
   }
 
-  return { items: resolvedItems.slice(0, 60), itemConflicts, missingQuantityItems };
+  return { items: resolvedItems.slice(0, 60), itemConflicts, missingQuantityItems, ambiguityWarnings };
 }
 
 function summarize(sources, candidates, rawItems, customers, modelReply = "", manualReviewInput = []) {
   const order = { original: 0, "model-quote": 1, public: 2, inference: 3 };
   const manualReview = Array.isArray(manualReviewInput) ? manualReviewInput.slice() : [];
-  const { items, itemConflicts, missingQuantityItems } = reconcileItems(rawItems);
+  const { items, itemConflicts, missingQuantityItems, ambiguityWarnings } = reconcileItems(rawItems);
   const allFields = [...new Set([...inquiryFields, "targetPrice"])];
 
-  // Ensure every missing-quantity item has a manualReview entry so it can NEVER be silently overlooked
+  for (const aw of ambiguityWarnings) {
+    manualReview.push(aw);
+  }
+
+  // Ensure every missing-quantity item (including spec-specific missing items like ZX-500 US plug) has an explicit manualReview entry
   for (const mi of missingQuantityItems) {
-    const alreadyWarned = manualReview.some(mr => Array.isArray(mr.models) && mr.models.some(m => businessKey(m) === businessKey(mi.model)));
+    const labelWithSpec = mi.spec ? `${mi.model}（${mi.spec}）` : mi.model;
+    const alreadyWarned = manualReview.some(mr =>
+      Array.isArray(mr.models) &&
+      mr.models.some(m => businessKey(m) === businessKey(mi.model)) &&
+      (!mi.spec || mr.reason.includes(mi.spec))
+    );
     if (!alreadyWarned) {
       manualReview.push({
         sourceId: mi.sourceId || "",
-        reason: `型号 ${mi.model} 缺少明确数量，已保留空数量行，请人工补充后再生成正式报价。`,
-        quote: mi.modelQuote || mi.quote || "",
+        reason: `型号 ${labelWithSpec} 缺少明确数量，已保留空数量行，请人工补充后再生成正式报价。`,
+        quote: mi.specQuote || mi.modelQuote || mi.quote || "",
         models: [mi.model],
       });
     }
@@ -563,8 +630,20 @@ function summarize(sources, candidates, rawItems, customers, modelReply = "", ma
     });
     const grounded = options.filter(entry => entry.method !== "inference");
 
-    if (isMultiModelOrder && key === "model") {
+    if (items.length > 1 && key === "model") {
       return [key, { options, status: "found", proposed: [...new Set(items.map(i => i.model))].join(", ") }];
+    }
+
+    if (items.length > 1 && key === "spec") {
+      const itemSpecs = [...new Set(items.map(i => i.spec).filter(Boolean))];
+      const itemSpecKeys = new Set(itemSpecs.map(fold));
+      if (itemSpecs.length > 1 && grounded.every(o => itemSpecKeys.has(fold(o.value)))) {
+        return [key, { options, status: "found", proposed: itemSpecs.join(", ") }];
+      }
+    }
+
+    if (key === "quantity" && hasItemConflict) {
+      return [key, { options, status: "conflict", proposed: "" }];
     }
 
     if (isMultiModelOrder && key === "quantity" && distinctQtyItems.length >= 1) {
@@ -574,10 +653,6 @@ function summarize(sources, candidates, rawItems, customers, modelReply = "", ma
       }
       // Some models have quantities and some are missing quantities -> do NOT falsely claim complete quantity!
       return [key, { options, status: "missing", proposed: "" }];
-    }
-
-    if (key === "quantity" && hasItemConflict) {
-      return [key, { options, status: "conflict", proposed: "" }];
     }
 
     return [key, {
@@ -600,11 +675,13 @@ function summarize(sources, candidates, rawItems, customers, modelReply = "", ma
   });
 
   for (const ci of itemConflicts) {
+    const labelWithSpec = ci.spec ? `${ci.model}（${ci.spec}）` : ci.model;
     const optsText = ci.quantityOptions.map(o => `${o.quantity} ${o.unit}`).join(" / ");
-    questions.unshift(`请核实型号 ${ci.model} 的冲突数量（${optsText}），选择采用项或明确拆分为多行。`);
+    questions.unshift(`请核实型号 ${labelWithSpec} 的冲突数量（${optsText}），选择采用项或明确拆分为多行。`);
   }
   for (const mi of missingQuantityItems) {
-    questions.unshift(`请为型号 ${mi.model} 补充采购数量（原文未给出数量）。`);
+    const labelWithSpec = mi.spec ? `${mi.model}（${mi.spec}）` : mi.model;
+    questions.unshift(`请为型号 ${labelWithSpec} 补充采购数量（原文未给出数量）。`);
   }
   for (const mr of manualReview) {
     if (!questions.some(q => q.includes(mr.reason))) {

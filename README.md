@@ -1,4 +1,4 @@
-# Etrady Public · v0.3.1（单机智能外贸单据、AI 询盘与内置 WTransor 翻译工作台）
+# Etrady Public · v0.3.2（单机智能外贸单据、AI 询盘与内置 WTransor 翻译工作台）
 
 Etrady Public 是一款**本地优先（Local-First）、完全单机运行**的外贸业务单据、AI 询盘提取、混装装箱核算与内置 WhatsApp 实时翻译（WTransor 0.1.9 内核）桌面工作台。
 
@@ -81,10 +81,14 @@ npm run pack:mac
 npm run pack:win
 ```
 
-### v0.3.1 安装包输出路径
-- macOS Apple Silicon (`arm64`): `release/Etrady-Public-0.3.1-mac-arm64.dmg`
-- macOS Intel (`x64`): `release/Etrady-Public-0.3.1-mac-x64.dmg`
-- Windows (`x64`): `release/Etrady-Public-0.3.1-win-x64.exe`
+### v0.3.2 安装包输出路径
+- macOS Apple Silicon (`arm64`): `release/Etrady-Public-0.3.2-mac-arm64.dmg`
+- macOS Intel (`x64`): `release/Etrady-Public-0.3.2-mac-x64.dmg`
+- Windows (`x64`): `release/Etrady-Public-0.3.2-win-x64.exe`
+
+### v0.3.1 – v0.3.2 询盘商品行防漏项与多规格区分加固
+- **单行与分行无静默漏项**：支持混合有/无数量单行（如 `AB-12 x 100 pcs, CD-34 x 200 pcs and EF-56.`）与分行 `Model`/`Quantity` 切换及文末冲刷，缺数量商品保留 `quantity: null` 与原文引证并提示人工补数，禁止静默转为不完整报价单。
+- **同型号多规格独立保留（按型号 + 规格区分）**：同一型号下不同规格（无论相同数量如 `ZX-500 | 100 pcs | EU plug` 与 `US plug`，不同数量，还是部分缺数量如 `ZX-500 | US plug` / `Model: AB-12 / Specification: blue`）均作为独立商品行完整保留；重复消息跨来源自动去重，同规格冲突独立触发裁决，多规格并存未标注规格记录时保留全部记录并提示人工归属核对。
 
 ### v0.3.0 数据严谨性与合规加固
 - **零演示默认值污染**：空白工作区首次启动不包含任何虚构业务数据（仅当用户主动点击工作台「🧪 载入虚构演示样本」时才载入演示集）；未知的客户名、型号、规格、单价、HS 编码、原产地、箱规、重量、贸易条款与付款方式一律留空（`""` / `null`）并严格区分显式 `0`（如免费样品 `0.00`）与缺失值，缺少必填单价/买方/卖方时阻止导出正式 PDF。
