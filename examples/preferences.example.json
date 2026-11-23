@@ -1,0 +1,25 @@
+{
+  "mode": "rules",
+  "endpoint": "",
+  "model": "",
+  "proxy": "",
+  "target": "en",
+  "_comments": {
+    "mode_options": [
+      "rules  - Local rule-based extraction only (100% offline, default)",
+      "local  - Local LLM via 127.0.0.1 / [::1] (e.g. Ollama http://127.0.0.1:11434/api/chat)",
+      "online - User-configured OpenAI-compatible HTTPS API (requires explicit per-request confirmation; API key stored via OS safeStorage)"
+    ],
+    "local_example": {
+      "mode": "local",
+      "endpoint": "http://127.0.0.1:11434/api/chat",
+      "model": "qwen2.5:7b"
+    },
+    "online_example": {
+      "mode": "online",
+      "endpoint": "https://api.example.com/v1/chat/completions",
+      "model": "gpt-4o-mini"
+    },
+    "proxy_example": "http://127.0.0.1:7890 or socks5://127.0.0.1:7891"
+  }
+}

@@ -1,0 +1,84 @@
+{
+  "schema": 1,
+  "currency": "USD",
+  "seller": {
+    "company": "Harborlight Industrial Demo Co., Ltd.",
+    "contact": "Lin Zhou (Demo)",
+    "email": "export-demo@harborlight.example",
+    "phone": "+86 574 5550 0199",
+    "website": "https://harborlight.example",
+    "country": "China",
+    "address": "180 Demo Harbor Avenue, Jiangbei District, Ningbo 315000, China",
+    "registration": "DEMO-CN-91330200FAKE001",
+    "notes": "Fictional demonstration seller profile for Etrady Public. Not a real bank account.",
+    "beneficiary": "Harborlight Industrial Demo Co., Ltd.",
+    "bank": "Harbor Demo Commercial Bank, Ningbo Branch (Fictional)",
+    "account": "0000-0000-8899-DEMO",
+    "swift": "HDMBCH22XXX"
+  },
+  "customers": [
+    {
+      "id": "demo-customer-northshore",
+      "company": "Northshore Sample Trading Ltd",
+      "contact": "Eva Rivera",
+      "email": "eva@northshore.example",
+      "phone": "+1 555 010 2048",
+      "website": "https://northshore.example",
+      "country": "Canada",
+      "address": "420 Fake Waterfront Rd, Suite 300, Vancouver, BC V6B 1A1, Canada",
+      "registration": "CA-BC-DEMO-2048",
+      "notes": "Fictional retail fixture distributor used for offline demo and testing."
+    },
+    {
+      "id": "demo-customer-alpenwerk",
+      "company": "AlpenWerk Muster GmbH",
+      "contact": "Lukas Meyer",
+      "email": "lukas.meyer@alpenwerk.example",
+      "phone": "+49 89 5550 1420",
+      "website": "https://alpenwerk.example",
+      "country": "Germany",
+      "address": "Musterstraße 88, 80331 München, Germany",
+      "registration": "DE999000111",
+      "notes": "Fictional European B2B buyer account."
+    }
+  ],
+  "products": [
+    {
+      "id": "demo-product-st220",
+      "sku": "ST-220",
+      "model": "ST-220",
+      "name": "Reusable Shelf Display Holder",
+      "spec": "Anodized aluminum frame, matte black, 220x140mm",
+      "unit": "pcs",
+      "price": 12.5,
+      "hs": "39269090",
+      "origin": "China",
+      "unitsPerCarton": 25,
+      "netKg": 0.36,
+      "grossKg": 0.42,
+      "lengthCm": 48,
+      "widthCm": 34,
+      "heightCm": 28
+    },
+    {
+      "id": "demo-product-led410",
+      "sku": "LED-410",
+      "model": "LED-410",
+      "name": "Modular Track Spotlight 24W",
+      "spec": "4000K neutral white, CRI 90+, 220-240V",
+      "unit": "pcs",
+      "price": 28,
+      "hs": "94051100",
+      "origin": "China",
+      "unitsPerCarton": 10,
+      "netKg": 0.78,
+      "grossKg": 0.92,
+      "lengthCm": 52,
+      "widthCm": 38,
+      "heightCm": 32
+    }
+  ],
+  "inquiries": [],
+  "documents": [],
+  "counters": {}
+}

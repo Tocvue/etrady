@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; frame-src 'self' about:; img-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Etrady Public</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside class="sidebar">
+  <div class="brand"><div class="monogram">E</div><div><strong>Etrady</strong><span>PUBLIC DESKTOP</span></div></div>
+  <div class="nav-label">工作台</div>
+  <nav aria-label="主导航" id="navigation">
+    <button data-view="home" class="active"><span class="nav-icon">▦</span>概览</button>
+    <button data-view="inquiry"><span class="nav-icon">▤</span>询盘分析</button>
+    <button data-view="documents"><span class="nav-icon">▧</span>贸易单据</button>
+    <button data-view="customers"><span class="nav-icon">◎</span>客户资料</button>
+    <button data-view="products"><span class="nav-icon">◇</span>产品目录</button>
+  </nav>
+  <div class="nav-label tools-label">工具</div>
+  <button id="launch-wa" class="nav-button"><span class="nav-icon">◉</span>WTransor <span class="nav-tail">↗</span></button>
+  <button data-view="settings" class="nav-button"><span class="nav-icon">⚙</span>设置</button>
+  <div class="sidebar-foot"><span class="status-dot"></span> 数据保存在此设备</div>
+</aside>
+<div class="frame">
+  <header class="topbar"><span id="crumb">工作台 / 概览</span><button type="button" class="quiet" data-view="settings">企业与模型设置</button></header>
+  <main id="app" tabindex="-1"></main>
+</div>
+<div id="status" role="status" aria-live="polite" hidden></div>
+<script src="app.js" defer></script>
+</body>
+</html>

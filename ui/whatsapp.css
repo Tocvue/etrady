@@ -1,0 +1,4 @@
+.wa-body{display:block;min-width:0}.wa-toolbar{height:72px;background:white;display:flex;align-items:center;justify-content:space-between;padding:8px 19px;gap:10px;border-bottom:1px solid var(--line)}
+.wa-brand{display:flex;gap:8px;align-items:center}.wa-brand .monogram{background:#d4f1e2;width:31px;height:31px;font-size:16px}.wa-brand strong{font-size:16px}.wa-toolbar button{font-size:12px}.wa-main{display:grid;place-items:center;min-height:75vh}.wa-card{width:min(540px,90vw);padding:25px}.wa-card h1{font-size:25px}.wa-try{margin-top:15px}
+dialog{position:fixed;top:85px;bottom:auto;left:0;right:0;margin:auto;border:1px solid var(--line);border-radius:10px;width:430px;padding:19px 20px;color:var(--ink);background:#fff;box-shadow:0 12px 42px #17333135}
+dialog::backdrop{background:#19342e66}#status{bottom:auto;top:14px;right:16px;z-index:20}
