@@ -48,7 +48,6 @@ function extractModelsFromText(text, skuTerms) {
   const regexModels = [...text.matchAll(MODEL_REGEX)]
     .map(m => m[0])
     .filter(token => !IGNORED_MODEL_TOKENS.test(token));
-  // Preserve order of appearance in text, prioritizing exact catalog matches if overlapping
   const combined = [...new Set([...matchingTerms, ...regexModels])];
   combined.sort((a, b) => text.toLowerCase().indexOf(a.toLowerCase()) - text.toLowerCase().indexOf(b.toLowerCase()));
   return combined;
@@ -56,7 +55,7 @@ function extractModelsFromText(text, skuTerms) {
 
 /**
  * Extract unambiguous inline (model, quantity) pairs from a single line such as:
- *   "Please quote AB-12 x 100 pcs, CD-34 x 200 pcs."
+ *   "Please quote AB-12 x 100 pcs, CD-34 x 200 pcs and EF-56."
  *   "Need 100 pcs AB-12 and 200 sets CD-34"
  *   "AB-12 (100 pcs), CD-34 (200 pcs)"
  */
@@ -142,7 +141,6 @@ function locallyExtract(rawSources, products = [], customers = []) {
     const value = clean(raw);
     const excerpt = trim(quote, 450);
     if (!value || !excerpt) return;
-    // Allow keeping same value from different sources, deduplicate exact (sourceId, value)
     if (candidates[field].some(entry => entry.sourceId === source.id && fold(entry.value) === fold(value))) return;
     if (candidates[field].length < 30) {
       candidates[field].push({
@@ -159,6 +157,17 @@ function locallyExtract(rawSources, products = [], customers = []) {
     const lines = source.text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
     let quotedThread = false;
     let pendingItem = null;
+
+    // Flush any pending multi-line item when switching to another model or finishing the source
+    const flushPendingItem = () => {
+      if (pendingItem && !items.includes(pendingItem)) {
+        items.push({
+          ...pendingItem,
+          missingQuantity: pendingItem.quantity == null,
+        });
+      }
+      pendingItem = null;
+    };
 
     for (const line of lines) {
       const publicInfo = source.kind === "public";
@@ -199,51 +208,76 @@ function locallyExtract(rawSources, products = [], customers = []) {
       if (deadline) push("leadTime", deadline[1], source, line);
       for (const m of line.matchAll(term)) push("incoterm", m[1].toUpperCase() + (m[2] ? " " + m[2].trim() : ""), source, line);
 
-      // 1. Try unambiguous multi-product inline pair extraction first (e.g. "Please quote AB-12 x 100 pcs, CD-34 x 200 pcs.")
+      const modelLabel = line.match(labelled.model)?.[1];
+      const extractedModels = extractModelsFromText(line, skuTerms);
+      const namedModels = modelLabel ? [clean(modelLabel)] : extractedModels;
+      const allQuantities = [...line.matchAll(units)];
       const inlinePairs = extractInlinePairs(line, skuTerms);
-      if (inlinePairs.length >= 2) {
+
+      // 1. Multi-model or multi-pair single line (e.g. "Please quote AB-12 x 100 pcs, CD-34 x 200 pcs and EF-56.")
+      if (inlinePairs.length >= 2 || namedModels.length >= 2) {
+        flushPendingItem();
+        const pairedModelKeys = new Set();
+
         for (const pair of inlinePairs) {
+          pairedModelKeys.add(businessKey(pair.model));
           push("model", pair.model, source, line, pair.modelQuote);
           push("quantity", `${pair.quantity} ${pair.unit}`, source, line, pair.quantityQuote);
           items.push({
             ...pair,
             sourceId: source.id,
+            missingQuantity: false,
           });
         }
-        pendingItem = null;
+
+        // Preserve EVERY unpaired model on the line (e.g. EF-56 in "AB-12 x 100 pcs, CD-34 x 200 pcs and EF-56")
+        const unpairedModels = namedModels.filter(m => !pairedModelKeys.has(businessKey(m)));
+        for (const m of unpairedModels) {
+          push("model", m, source, line);
+          items.push({
+            model: m,
+            quantity: null,
+            unit: "pcs",
+            spec: "",
+            missingQuantity: true,
+            sourceId: source.id,
+            modelQuote: line.slice(0, 450),
+            quantityQuote: "",
+            specQuote: "",
+            quote: line.slice(0, 450),
+          });
+        }
+
+        // Also record any quantities on the line if none were paired
+        if (inlinePairs.length === 0) {
+          for (const match of allQuantities) push("quantity", match[0], source, line);
+        }
+
+        if (unpairedModels.length > 0) {
+          manualReview.push({
+            sourceId: source.id,
+            reason: inlinePairs.length > 0
+              ? `单行中型号 ${unpairedModels.join("、")} 缺少明确数量，已保留空数量行，请人工补充后再报价。`
+              : `单行包含多个型号（${unpairedModels.join("、")}），系统未擅自配对数量，已保留空数量行，请人工核对后再报价。`,
+            quote: line.slice(0, 450),
+            models: unpairedModels,
+          });
+        }
         continue;
       }
 
-      const modelLabel = line.match(labelled.model)?.[1];
-      const extractedModels = extractModelsFromText(line, skuTerms);
-      const namedModels = modelLabel ? [clean(modelLabel)] : extractedModels;
       for (const model of namedModels.slice(0, 8)) push("model", model, source, line);
-
-      const allQuantities = [...line.matchAll(units)];
       for (const match of allQuantities) push("quantity", match[0], source, line);
 
-      // Multiple models on one line that could NOT be paired unambiguously
-      if (namedModels.length >= 2) {
-        if (inlinePairs.length === 1) {
-          const p = inlinePairs[0];
-          items.push({ ...p, sourceId: source.id });
-        }
-        manualReview.push({
-          sourceId: source.id,
-          reason: "单行包含多个型号，系统未擅自配对数量，请人工核对后再报价。",
-          quote: line.slice(0, 450),
-          models: namedModels,
-        });
-        pendingItem = null;
-        continue;
-      }
-
-      // Single model on this line (table row, bullet, or "Model: ZX-500")
+      // 2. Single model on this line (table row, bullet, or "Model: AB-12")
       const cells = line.includes("|")
         ? line.split("|").map(s => s.trim())
         : (line.includes(",") && namedModels.length === 1 ? line.split(",").map(s => s.trim()) : []);
 
       if (namedModels.length === 1) {
+        // Flush any previous unfinished pending item BEFORE switching to the new model!
+        flushPendingItem();
+
         const currentModel = namedModels[0];
         let qtyNum = null;
         let unitStr = "pcs";
@@ -279,7 +313,6 @@ function locallyExtract(rawSources, products = [], customers = []) {
           inlineSpec = specCells.join(", ");
           if (inlineSpec) specQuote = line.slice(0, 450);
         } else if (!modelLabel) {
-          // IMPORTANT: Require spaces around dash (` - `) or explicit `spec:` so hyphens inside SKUs like `ZX-500` NEVER match as specification!
           const dashSpec = line.match(/(?:\s+[-—–]\s+|(?:^|[,;\s])spec(?:ification)?\s*[:：]\s*)([^|;\n]{2,140})$/i);
           if (dashSpec && !dashSpec[1].includes(currentModel)) {
             inlineSpec = clean(dashSpec[1]);
@@ -294,6 +327,7 @@ function locallyExtract(rawSources, products = [], customers = []) {
             quantity: qtyNum,
             unit: unitStr,
             spec: inlineSpec,
+            missingQuantity: false,
             sourceId: source.id,
             modelQuote: lineQuote,
             quantityQuote: lineQuote,
@@ -302,12 +336,12 @@ function locallyExtract(rawSources, products = [], customers = []) {
           });
           pendingItem = items[items.length - 1];
         } else {
-          // Multi-line block started with "Model: ZX-500" — keep exact modelQuote and await Quantity/Spec lines
           pendingItem = {
             model: currentModel,
             quantity: null,
             unit: "pcs",
             spec: inlineSpec,
+            missingQuantity: true,
             sourceId: source.id,
             modelQuote: line.slice(0, 450),
             quantityQuote: "",
@@ -318,7 +352,7 @@ function locallyExtract(rawSources, products = [], customers = []) {
       } else if (pendingItem && namedModels.length === 0) {
         // Multi-line block where Quantity or Specification follows Model on subsequent lines
         const qtyLabelMatch = line.match(labelled.quantity);
-        if (pendingItem.quantity === null && (allQuantities.length === 1 || qtyLabelMatch)) {
+        if (allQuantities.length === 1 || qtyLabelMatch) {
           const numeric = allQuantities.length === 1
             ? quantityValue(allQuantities[0][1])
             : quantityValue(qtyLabelMatch[1]);
@@ -326,13 +360,33 @@ function locallyExtract(rawSources, products = [], customers = []) {
             ? unitKey(allQuantities[0][2])
             : unitKey(qtyLabelMatch[1].match(/[a-z\u4e00-\u9fa5]+$/i)?.[0] || "pcs");
           if (numeric > 0) {
-            pendingItem.quantity = numeric;
-            pendingItem.unit = u;
-            pendingItem.quantityQuote = line.slice(0, 450);
-            pendingItem.quote = pendingItem.modelQuote && pendingItem.modelQuote !== pendingItem.quantityQuote
-              ? `${pendingItem.modelQuote}\n${pendingItem.quantityQuote}`
-              : pendingItem.quantityQuote;
-            if (!items.includes(pendingItem)) items.push(pendingItem);
+            if (pendingItem.quantity === null) {
+              pendingItem.quantity = numeric;
+              pendingItem.unit = u;
+              pendingItem.missingQuantity = false;
+              pendingItem.quantityQuote = line.slice(0, 450);
+              pendingItem.quote = pendingItem.modelQuote && pendingItem.modelQuote !== pendingItem.quantityQuote
+                ? `${pendingItem.modelQuote}\n${pendingItem.quantityQuote}`
+                : pendingItem.quantityQuote;
+              if (!items.includes(pendingItem)) items.push(pendingItem);
+            } else if (numeric !== pendingItem.quantity || u !== pendingItem.unit) {
+              // Subsequent conflicting Quantity on the SAME pending model (e.g. Model: AB-12 / Qty: 100 / Spec: red / Qty: 200)
+              const conflictLineQuote = line.slice(0, 450);
+              items.push({
+                model: pendingItem.model,
+                spec: pendingItem.spec || "",
+                quantity: numeric,
+                unit: u,
+                missingQuantity: false,
+                sourceId: source.id,
+                modelQuote: pendingItem.modelQuote || "",
+                quantityQuote: conflictLineQuote,
+                specQuote: pendingItem.specQuote || "",
+                quote: pendingItem.modelQuote && pendingItem.modelQuote !== conflictLineQuote
+                  ? `${pendingItem.modelQuote}\n${conflictLineQuote}`
+                  : conflictLineQuote,
+              });
+            }
           }
         }
         const specMatch = line.match(labelled.spec);
@@ -342,6 +396,9 @@ function locallyExtract(rawSources, products = [], customers = []) {
         }
       }
     }
+
+    // Flush any remaining pendingItem at end of source so trailing models without quantity are NEVER dropped!
+    flushPendingItem();
   }
 
   return summarize(sources, candidates, items, customers, "", manualReview);
@@ -349,24 +406,20 @@ function locallyExtract(rawSources, products = [], customers = []) {
 
 /**
  * Reconcile extracted line items:
- * - Same (model, spec, quantity, unit): deduplicate exact repeats.
- * - Same (model) with DISTINCT non-empty specifications (e.g. ZX-500 EU plug vs ZX-500 US plug): preserve BOTH legitimate rows.
- * - Same (model) with SAME/empty spec but DIFFERENT quantities (e.g. ZX-500 120 pcs vs 500 pcs):
- *   DO NOT auto-pick one or silently drop the other! Emit a conflict item (`quantity: null`, `conflict: true`, `quantityOptions: [...]`)
- *   requiring explicit user selection or intentional split!
+ * - Preserves items with missing quantity (`quantity: null`, `missingQuantity: true`) so NO model is ever silently dropped!
+ * - Same model with distinct non-empty specs (e.g. EU plug vs US plug) -> preserves ALL legitimate rows.
+ * - Same model with same/empty spec and different quantities -> emits explicit conflict item (`quantity: null`, `conflict: true`, `quantityOptions: [...]`).
  */
 function reconcileItems(rawItems) {
-  const valid = (Array.isArray(rawItems) ? rawItems : []).filter(it => it && it.model && it.quantity > 0);
-  // Deduplicate exact (model, spec, quantity, unit, sourceId)
+  const valid = (Array.isArray(rawItems) ? rawItems : []).filter(it => it && it.model);
   const exactMap = new Map();
   for (const it of valid) {
-    const exactKey = [businessKey(it.model), fold(it.spec), it.quantity, it.unit, it.sourceId || ""].join("|");
+    const qtyKey = it.quantity == null ? "NULL" : String(it.quantity);
+    const exactKey = [businessKey(it.model), fold(it.spec), qtyKey, it.unit || "pcs", it.sourceId || ""].join("|");
     if (!exactMap.has(exactKey)) exactMap.set(exactKey, it);
   }
   const deduped = [...exactMap.values()];
 
-  // Group by model first so that ("TV-210", "AU plug", 300) + ("TV-210", "", 500) is detected as a genuine quantity conflict,
-  // while ("ZX-500", "EU plug", 120) + ("ZX-500", "US plug", 500) (distinct non-empty specs) is preserved as legitimate multi-row!
   const byModel = new Map();
   for (const it of deduped) {
     const mKey = businessKey(it.model);
@@ -376,33 +429,50 @@ function reconcileItems(rawItems) {
 
   const resolvedItems = [];
   const itemConflicts = [];
+  const missingQuantityItems = [];
 
   for (const group of byModel.values()) {
-    const distinctQtys = [...new Map(group.map(g => [`${g.quantity}|${g.unit}`, g])).values()];
+    const withQty = group.filter(g => g.quantity != null && g.quantity > 0);
+    const withoutQty = group.filter(g => g.quantity == null || !(g.quantity > 0));
+
+    // Model appeared ONLY without quantity -> preserve it explicitly with quantity: null & missingQuantity: true!
+    if (withQty.length === 0) {
+      const first = withoutQty[0];
+      const missingItem = {
+        ...first,
+        quantity: null,
+        missingQuantity: true,
+      };
+      resolvedItems.push(missingItem);
+      missingQuantityItems.push(missingItem);
+      continue;
+    }
+
+    const distinctQtys = [...new Map(withQty.map(g => [`${g.quantity}|${g.unit || "pcs"}`, g])).values()];
     if (distinctQtys.length === 1) {
-      // Same quantity across all occurrences — pick the one with the richest spec
-      const richest = group.slice().sort((a, b) => (b.spec || "").length - (a.spec || "").length)[0];
-      resolvedItems.push(richest);
+      const richest = withQty.slice().sort((a, b) => (b.spec || "").length - (a.spec || "").length)[0];
+      resolvedItems.push({ ...richest, missingQuantity: false });
       continue;
     }
 
     // Multiple quantities for the same SKU: check if EVERY row has a distinct NON-EMPTY specification (legitimate variants)
-    const allHaveNonEmptySpec = group.every(g => fold(g.spec).length > 0);
-    const distinctSpecs = new Set(group.map(g => fold(g.spec)));
-    if (allHaveNonEmptySpec && distinctSpecs.size === group.length) {
-      resolvedItems.push(...group);
+    const allHaveNonEmptySpec = withQty.every(g => fold(g.spec).length > 0);
+    const distinctSpecs = new Set(withQty.map(g => fold(g.spec)));
+    if (allHaveNonEmptySpec && distinctSpecs.size === withQty.length) {
+      resolvedItems.push(...withQty.map(g => ({ ...g, missingQuantity: false })));
       continue;
     }
 
     // Genuine quantity conflict for the same SKU
-    const richest = group.slice().sort((a, b) => (b.spec || "").length - (a.spec || "").length)[0];
+    const richest = withQty.slice().sort((a, b) => (b.spec || "").length - (a.spec || "").length)[0];
     const conflictItem = {
       model: richest.model,
       spec: richest.spec || "",
-      quantity: null, // Explicitly unresolved until user picks or splits
+      quantity: null,
       unit: richest.unit || "pcs",
       conflict: true,
       conflictType: "quantity",
+      missingQuantity: false,
       sourceId: richest.sourceId || "",
       modelQuote: richest.modelQuote || richest.quote || "",
       quantityQuote: "",
@@ -423,15 +493,65 @@ function reconcileItems(rawItems) {
     itemConflicts.push(conflictItem);
   }
 
-  return { items: resolvedItems.slice(0, 60), itemConflicts };
+  return { items: resolvedItems.slice(0, 60), itemConflicts, missingQuantityItems };
 }
 
-function summarize(sources, candidates, rawItems, customers, modelReply = "", manualReview = []) {
+function summarize(sources, candidates, rawItems, customers, modelReply = "", manualReviewInput = []) {
   const order = { original: 0, "model-quote": 1, public: 2, inference: 3 };
-  const { items, itemConflicts } = reconcileItems(rawItems);
-  const hasItemConflict = itemConflicts.length > 0;
-  const isMultiRowNonConflicting = items.length > 1 && !hasItemConflict && manualReview.length === 0;
+  const manualReview = Array.isArray(manualReviewInput) ? manualReviewInput.slice() : [];
+  const { items, itemConflicts, missingQuantityItems } = reconcileItems(rawItems);
   const allFields = [...new Set([...inquiryFields, "targetPrice"])];
+
+  // Ensure every missing-quantity item has a manualReview entry so it can NEVER be silently overlooked
+  for (const mi of missingQuantityItems) {
+    const alreadyWarned = manualReview.some(mr => Array.isArray(mr.models) && mr.models.some(m => businessKey(m) === businessKey(mi.model)));
+    if (!alreadyWarned) {
+      manualReview.push({
+        sourceId: mi.sourceId || "",
+        reason: `型号 ${mi.model} 缺少明确数量，已保留空数量行，请人工补充后再生成正式报价。`,
+        quote: mi.modelQuote || mi.quote || "",
+        models: [mi.model],
+      });
+    }
+  }
+
+  // First pass: check if there is a single-SKU inquiry whose field-level quantity options conflict (e.g. bare Quantity line in another source)
+  const rawQtyOptions = [];
+  const seenQtyTokens = new Set();
+  for (const entry of (candidates.quantity || []).slice().sort((a, b) => order[a.method] - order[b.method])) {
+    const token = fold(entry.value);
+    if (!seenQtyTokens.has(token)) {
+      seenQtyTokens.add(token);
+      if (entry.method !== "inference") rawQtyOptions.push(entry);
+    }
+  }
+  if (items.length === 1 && !items[0].conflict && !items[0].missingQuantity && rawQtyOptions.length > 1) {
+    const parsedOpts = rawQtyOptions
+      .map(o => ({
+        quantity: quantityValue(o.value),
+        unit: unitKey(o.value.match(/[\p{L}]+$/u)?.[0] || items[0].unit || "pcs"),
+        spec: items[0].spec || "",
+        sourceId: o.sourceId || "",
+        modelQuote: items[0].modelQuote || "",
+        quantityQuote: o.quote || "",
+        specQuote: items[0].specQuote || "",
+        quote: o.quote || "",
+      }))
+      .filter(o => o.quantity > 0);
+    const distinctParsed = [...new Map(parsedOpts.map(o => [`${o.quantity}|${o.unit}`, o])).values()];
+    if (distinctParsed.length > 1) {
+      items[0].conflict = true;
+      items[0].conflictType = "quantity";
+      items[0].quantity = null;
+      items[0].quantityOptions = distinctParsed;
+      itemConflicts.push(items[0]);
+    }
+  }
+
+  const hasItemConflict = itemConflicts.length > 0;
+  const hasMissingQtyItem = missingQuantityItems.length > 0;
+  const distinctQtyItems = items.filter(i => i.quantity != null && i.quantity > 0);
+  const isMultiModelOrder = items.length > 1 && !hasItemConflict;
 
   const groups = Object.fromEntries(allFields.map(key => {
     const seen = new Set();
@@ -443,15 +563,19 @@ function summarize(sources, candidates, rawItems, customers, modelReply = "", ma
     });
     const grounded = options.filter(entry => entry.method !== "inference");
 
-    // Multi-product or multi-spec non-conflicting order: summarize distinct models/quantities without false conflict
-    if (isMultiRowNonConflicting && (key === "model" || key === "quantity")) {
-      const joined = key === "model"
-        ? [...new Set(items.map(i => i.model))].join(", ")
-        : items.map(i => `${i.quantity} ${i.unit}`).join(", ");
-      return [key, { options, status: "found", proposed: joined }];
+    if (isMultiModelOrder && key === "model") {
+      return [key, { options, status: "found", proposed: [...new Set(items.map(i => i.model))].join(", ") }];
     }
 
-    // Genuine quantity conflict on same model/spec: keep status="conflict" and proposed=""
+    if (isMultiModelOrder && key === "quantity" && distinctQtyItems.length >= 1) {
+      // Only summarize non-conflicting multi-row quantities when every quantity on the line belongs to a paired item
+      if (distinctQtyItems.length === items.length) {
+        return [key, { options, status: "found", proposed: items.map(i => `${i.quantity} ${i.unit}`).join(", ") }];
+      }
+      // Some models have quantities and some are missing quantities -> do NOT falsely claim complete quantity!
+      return [key, { options, status: "missing", proposed: "" }];
+    }
+
     if (key === "quantity" && hasItemConflict) {
       return [key, { options, status: "conflict", proposed: "" }];
     }
@@ -466,7 +590,7 @@ function summarize(sources, candidates, rawItems, customers, modelReply = "", ma
   const fields = Object.fromEntries(Object.entries(groups).map(([key, item]) => [key, item.proposed]));
   const checks = ["company", "email", "product", "quantity", "destination", "leadTime", "incoterm"].filter(key => !fields[key]);
   if (fields.model && !fields.product && checks.includes("product")) checks.splice(checks.indexOf("product"), 1);
-  if (items.length && !hasItemConflict && !fields.quantity && !groups.quantity.options.length && checks.includes("quantity")) {
+  if (items.length && !hasItemConflict && !hasMissingQtyItem && !fields.quantity && !groups.quantity.options.length && checks.includes("quantity")) {
     checks.splice(checks.indexOf("quantity"), 1);
   }
 
@@ -479,8 +603,13 @@ function summarize(sources, candidates, rawItems, customers, modelReply = "", ma
     const optsText = ci.quantityOptions.map(o => `${o.quantity} ${o.unit}`).join(" / ");
     questions.unshift(`请核实型号 ${ci.model} 的冲突数量（${optsText}），选择采用项或明确拆分为多行。`);
   }
+  for (const mi of missingQuantityItems) {
+    questions.unshift(`请为型号 ${mi.model} 补充采购数量（原文未给出数量）。`);
+  }
   for (const mr of manualReview) {
-    questions.unshift(`${mr.reason} 原文：“${mr.quote}”`);
+    if (!questions.some(q => q.includes(mr.reason))) {
+      questions.unshift(`${mr.reason} 原文：“${mr.quote}”`);
+    }
   }
 
   const singleQty = quantityValue(fields.quantity);
@@ -492,6 +621,7 @@ function summarize(sources, candidates, rawItems, customers, modelReply = "", ma
           spec: fields.spec || "",
           quantity: singleQty > 0 ? singleQty : null,
           unit: unitKey((fields.quantity || "").match(/[\p{L}]+$/u)?.[0] || "pcs"),
+          missingQuantity: !(singleQty > 0),
           sourceId: groups.model?.options?.[0]?.sourceId || groups.product?.options?.[0]?.sourceId || "",
           modelQuote: groups.model?.options?.[0]?.quote || groups.product?.options?.[0]?.quote || "",
           quantityQuote: groups.quantity?.options?.[0]?.quote || "",
@@ -516,6 +646,7 @@ function summarize(sources, candidates, rawItems, customers, modelReply = "", ma
     fields,
     items: proposedItems,
     itemConflicts,
+    missingQuantityItems,
     manualReview,
     questions,
     duplicates: findDuplicates(fields, customers),
@@ -539,7 +670,6 @@ function mergeModel(base, result, customers) {
     candidates[row.field].push({ field: row.field, sourceId: source.id, value, quote, method });
   }
 
-  // Reconstruct raw non-conflict + conflict items from base
   const items = [];
   for (const row of base.items || []) {
     if (row.conflict && Array.isArray(row.quantityOptions)) {
@@ -556,7 +686,7 @@ function mergeModel(base, result, customers) {
           quote: opt.quote || "",
         });
       }
-    } else if (row.sourceId && row.quantity > 0) {
+    } else if (row.sourceId) {
       items.push(row);
     }
   }

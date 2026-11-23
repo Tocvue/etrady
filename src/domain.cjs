@@ -477,6 +477,7 @@ function exportIssues(order, type) {
     const prefix = "第 " + (i + 1) + " 行";
     if (!row.sku && !row.code && !row.model && !row.name) errors.push(prefix + "缺少商品名称或型号。");
     if (!isMoq && !(row.quantity > 0)) errors.push(prefix + "缺少有效数量。");
+    if (isMoq && !(row.moq > 0) && !(row.quantity > 0)) errors.push(prefix + "缺少有效起订量或数量。");
     if (isPacking) {
       if (!Number.isInteger(row.cartons) || row.cartons < 1) errors.push(prefix + "缺少有效箱数。");
       if (row.net !== null && row.gross !== null && row.gross < row.net) errors.push(prefix + "毛重不能小于净重。");

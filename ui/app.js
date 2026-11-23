@@ -1248,6 +1248,7 @@ Items:
         ${items
           .map((it, idx) => {
             const hasConflict = Boolean(it.conflict && it.quantity == null);
+            const hasMissingQty = !hasConflict && (it.quantity == null || it.quantity === "");
             const qtyCell = hasConflict
               ? `<div style="display:grid;gap:4px">
                   <span class="src-badge src-conflict">⚡ 数量冲突待选择</span>
@@ -1263,9 +1264,12 @@ Items:
                     <button type="button" class="conflict-choice-btn" style="color:#1d5bbf;border-color:#9bbcf0" data-item-split="${idx}">拆分为 ${(it.quantityOptions || []).length} 行</button>
                   </div>
                 </div>`
-              : `<input type="number" class="form-input form-input-sm" data-inq-item-field="quantity" data-idx="${idx}" value="${numInputVal(
+              : `<div style="display:grid;gap:3px">
+                  ${hasMissingQty ? `<span class="badge badge-warn">⚠ 数量缺失待补</span>` : ""}
+                  <input type="number" class="form-input form-input-sm" data-inq-item-field="quantity" data-idx="${idx}" value="${numInputVal(
                   it.quantity
-                )}" placeholder="待填数量" />`;
+                )}" placeholder="待人工补充数量" />
+                </div>`;
 
             const quotesParts = [];
             if (it.modelQuote) quotesParts.push(`型号引文: “${it.modelQuote}”`);
@@ -1273,7 +1277,7 @@ Items:
             if (it.specQuote && it.specQuote !== it.modelQuote) quotesParts.push(`规格引文: “${it.specQuote}”`);
             const quoteText = quotesParts.join(" | ") || (it.quote ? `“${it.quote}”` : "手工添加");
 
-            return `<tr${hasConflict ? ' style="background:#fff6f6"' : ""}>
+            return `<tr${hasConflict ? ' style="background:#fff6f6"' : hasMissingQty ? ' style="background:#fffbeb"' : ""}>
               <td><input type="text" class="form-input form-input-sm" data-inq-item-field="sku" data-idx="${idx}" value="${escapeHtml(
               it.sku || it.model || ""
             )}" placeholder="型号" /></td>
@@ -1305,6 +1309,7 @@ Items:
         if (!row) return;
         row[f] = ["quantity", "unitPrice"].includes(f) ? optNum(inp.value) : inp.value;
         if (f === "sku") row.model = inp.value;
+        if (f === "quantity") row.missingQuantity = !(row.quantity > 0);
       });
     });
 
@@ -1404,6 +1409,16 @@ Items:
     if (unresolvedItems.length) {
       showToast(`商品 ${unresolvedItems.map(i => i.sku).join(", ")} 存在未裁决的数量冲突，请先选择采用数量或拆分行！`, true);
       return;
+    }
+    if (convertToQuote) {
+      const missingQtyRows = (analysis.items || []).filter(it => optNum(it.quantity) == null || !(optNum(it.quantity) > 0));
+      if (missingQtyRows.length) {
+        showToast(
+          `商品「${missingQtyRows.map(i => i.sku || i.model || "未命名").join("、")}」缺少采购数量，请先人工补充数量后再转为报价单（可先仅保存询盘档案待跟进）！`,
+          true
+        );
+        return;
+      }
     }
     if (!String(draft.company || "").trim()) {
       showToast("请先填写或确认客户公司名称！", true);

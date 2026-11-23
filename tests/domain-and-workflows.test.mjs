@@ -644,7 +644,7 @@ test("v0.2.0 Original Etrady feature parity: 10 doc types, 20 themes, 8 language
 
   // 5. JSON backup & restore
   const backupSnap = store.exportBackup();
-  assert.equal(backupSnap.version, "0.3.0");
+  assert.equal(backupSnap.version, "0.3.1");
   assert.equal(backupSnap.products.length, 2);
   const tempDir2 = fs.mkdtempSync(path.join(os.tmpdir(), "etrady-v020-restore-"));
   const store2 = new Store(tempDir2);
@@ -820,7 +820,7 @@ test("v0.3.0 Regression 1-3: zero fabricated defaults, 0 vs null PDF gate, ZX-50
   assert.equal(singleLineRes.items[1].quantity, 200);
   assert.equal(singleLineRes.items[1].quote, "CD-34 x 200 pcs");
 
-  // 6. Ambiguous multi-model single line -> manualReview warning, never silently paired
+  // 6. Ambiguous multi-model single line -> manualReview warning, preserve both models with quantity: null (never silently paired or dropped)
   const ambiguousRes = locallyExtract(
     [{
       kind: "text",
@@ -831,7 +831,11 @@ test("v0.3.0 Regression 1-3: zero fabricated defaults, 0 vs null PDF gate, ZX-50
     []
   );
   assert.equal(ambiguousRes.manualReview.length, 1);
-  assert.equal(ambiguousRes.items.length, 0);
+  assert.equal(ambiguousRes.items.length, 2);
+  assert.deepEqual(ambiguousRes.items.map(i => [i.model, i.quantity, i.missingQuantity]), [
+    ["AB-12", null, true],
+    ["CD-34", null, true],
+  ]);
 });
 
 test("v0.3.0 Regression 4-5: minimal CSV import without fabricated origin/carton, non-destructive update, atomic rollback, and full backup/restore with KB + pre-restore safety backup", () => {
@@ -967,4 +971,120 @@ test("v0.3.0 Regression 4-5: minimal CSV import without fabricated origin/carton
   assert.equal(store2Reloaded.data.kb.dir, "/tmp/demo-kb");
   assert.equal(store2Reloaded.data.kb.files.length, 1);
   assert.equal(store2Reloaded.data.kb.files[0].name, "faq.md");
+});
+
+
+test("v0.3.1 Case 1: single-line mixed paired + unpaired models ('Please quote AB-12 x 100 pcs, CD-34 x 200 pcs and EF-56.') preserves EF-56 with null qty & manualReview", () => {
+  const res = locallyExtract(
+    [{
+      kind: "whatsapp",
+      label: "聊天记录",
+      text: "Please quote AB-12 x 100 pcs, CD-34 x 200 pcs and EF-56.",
+    }],
+    [],
+    []
+  );
+  assert.equal(res.items.length, 3);
+  assert.deepEqual(
+    res.items.map(i => ({ model: i.model, quantity: i.quantity, missingQuantity: Boolean(i.missingQuantity) })),
+    [
+      { model: "AB-12", quantity: 100, missingQuantity: false },
+      { model: "CD-34", quantity: 200, missingQuantity: false },
+      { model: "EF-56", quantity: null, missingQuantity: true },
+    ]
+  );
+  assert.match(res.items[2].modelQuote, /EF-56/);
+  assert.equal(res.items[2].quantityQuote, "");
+  assert.ok(res.manualReview.length >= 1);
+  assert.ok(res.manualReview.some(m => m.reason.includes("EF-56")));
+  assert.ok(res.questions.some(q => q.includes("EF-56")));
+  assert.equal(res.missingQuantityItems.length, 1);
+  assert.equal(res.missingQuantityItems[0].model, "EF-56");
+});
+
+test("v0.3.1 Case 2: multi-line pendingItem flush on model switch and end-of-source never drops models without quantity", () => {
+  // Trailing model without quantity
+  const trailingRes = locallyExtract(
+    [{
+      kind: "text",
+      label: "分行原文 A",
+      text: "Model: AB-12\nQuantity: 100 pcs\nModel: CD-34",
+    }],
+    [],
+    []
+  );
+  assert.equal(trailingRes.items.length, 2);
+  assert.deepEqual(
+    trailingRes.items.map(i => ({ model: i.model, quantity: i.quantity, missingQuantity: Boolean(i.missingQuantity) })),
+    [
+      { model: "AB-12", quantity: 100, missingQuantity: false },
+      { model: "CD-34", quantity: null, missingQuantity: true },
+    ]
+  );
+  assert.equal(trailingRes.items[1].modelQuote, "Model: CD-34");
+  assert.equal(trailingRes.items[1].quantityQuote, "");
+  assert.ok(trailingRes.manualReview.some(m => m.reason.includes("CD-34")));
+
+  // Reversed order: leading model without quantity followed by second model with quantity
+  const leadingRes = locallyExtract(
+    [{
+      kind: "text",
+      label: "分行原文 B",
+      text: "Model: AB-12\nModel: CD-34\nQuantity: 200 pcs",
+    }],
+    [],
+    []
+  );
+  assert.equal(leadingRes.items.length, 2);
+  assert.deepEqual(
+    leadingRes.items.map(i => ({ model: i.model, quantity: i.quantity, missingQuantity: Boolean(i.missingQuantity) })),
+    [
+      { model: "AB-12", quantity: null, missingQuantity: true },
+      { model: "CD-34", quantity: 200, missingQuantity: false },
+    ]
+  );
+  assert.equal(leadingRes.items[0].modelQuote, "Model: AB-12");
+  assert.equal(leadingRes.items[0].quantityQuote, "");
+  assert.equal(leadingRes.items[1].modelQuote, "Model: CD-34");
+  assert.equal(leadingRes.items[1].quantityQuote, "Quantity: 200 pcs");
+  assert.ok(leadingRes.manualReview.some(m => m.reason.includes("AB-12")));
+});
+
+test("v0.3.1 Case 3: subsequent conflicting Quantity after Specification enters itemConflicts and blocks silent selection", () => {
+  const res = locallyExtract(
+    [{
+      kind: "text",
+      label: "规格后数量冲突",
+      text: "Model: AB-12\nQuantity: 100 pcs\nSpecification: red\nQuantity: 200 pcs",
+    }],
+    [],
+    []
+  );
+  assert.equal(res.groups.quantity.status, "conflict");
+  assert.equal(res.fields.quantity, "");
+  assert.equal(res.items.length, 1);
+  assert.equal(res.items[0].model, "AB-12");
+  assert.equal(res.items[0].spec, "red");
+  assert.equal(res.items[0].conflict, true);
+  assert.equal(res.items[0].quantity, null);
+  assert.equal(res.itemConflicts.length, 1);
+  assert.deepEqual(res.items[0].quantityOptions.map(o => o.quantity), [100, 200]);
+  assert.equal(res.items[0].quantityOptions[0].quantityQuote, "Quantity: 100 pcs");
+  assert.equal(res.items[0].quantityOptions[1].quantityQuote, "Quantity: 200 pcs");
+
+  // Also test cross-source bare quantity conflict on single model
+  const crossSourceRes = locallyExtract(
+    [
+      { kind: "whatsapp", label: "S1", text: "Model: AB-12\nQuantity: 100 pcs" },
+      { kind: "mail", label: "S2", text: "Quantity: 200 pcs" },
+    ],
+    [],
+    []
+  );
+  assert.equal(crossSourceRes.groups.quantity.status, "conflict");
+  assert.equal(crossSourceRes.items.length, 1);
+  assert.equal(crossSourceRes.items[0].conflict, true);
+  assert.equal(crossSourceRes.items[0].quantity, null);
+  assert.equal(crossSourceRes.itemConflicts.length, 1);
+  assert.deepEqual(crossSourceRes.items[0].quantityOptions.map(o => o.quantity), [100, 200]);
 });

@@ -537,7 +537,7 @@ class Store {
       ...safe,
       exportedAt: new Date().toISOString(),
       app: "Etrady Public",
-      version: "0.3.0",
+      version: "0.3.1",
       manifest: {
         includesKb: Boolean(includeKb),
         excludedSensitive: [

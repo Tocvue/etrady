@@ -1,4 +1,4 @@
-# Etrady Public · v0.3.0（单机智能外贸单据、AI 询盘与内置 WTransor 翻译工作台）
+# Etrady Public · v0.3.1（单机智能外贸单据、AI 询盘与内置 WTransor 翻译工作台）
 
 Etrady Public 是一款**本地优先（Local-First）、完全单机运行**的外贸业务单据、AI 询盘提取、混装装箱核算与内置 WhatsApp 实时翻译（WTransor 0.1.9 内核）桌面工作台。
 
@@ -81,10 +81,10 @@ npm run pack:mac
 npm run pack:win
 ```
 
-### v0.3.0 安装包输出路径
-- macOS Apple Silicon (`arm64`): `release/Etrady-Public-0.3.0-mac-arm64.dmg`
-- macOS Intel (`x64`): `release/Etrady-Public-0.3.0-mac-x64.dmg`
-- Windows (`x64`): `release/Etrady-Public-0.3.0-win-x64.exe`
+### v0.3.1 安装包输出路径
+- macOS Apple Silicon (`arm64`): `release/Etrady-Public-0.3.1-mac-arm64.dmg`
+- macOS Intel (`x64`): `release/Etrady-Public-0.3.1-mac-x64.dmg`
+- Windows (`x64`): `release/Etrady-Public-0.3.1-win-x64.exe`
 
 ### v0.3.0 数据严谨性与合规加固
 - **零演示默认值污染**：空白工作区首次启动不包含任何虚构业务数据（仅当用户主动点击工作台「🧪 载入虚构演示样本」时才载入演示集）；未知的客户名、型号、规格、单价、HS 编码、原产地、箱规、重量、贸易条款与付款方式一律留空（`""` / `null`）并严格区分显式 `0`（如免费样品 `0.00`）与缺失值，缺少必填单价/买方/卖方时阻止导出正式 PDF。

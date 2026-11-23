@@ -367,7 +367,142 @@ async function run({ app, win, store, model, wa, renderPdf, renderPackingPdf, ru
   assert.match(maplePdfInfo.text, /EUR 0\.00/);
   assert.match(maplePdfInfo.text, /EUR 9,260\.00/);
 
-  // B6. CSV Preview Panel UI verification (minimal CSV + conflict detection)
+  // B6. v0.3.1 E2E Cases 1-3: missing-quantity EF-56, pendingItem flush both directions, and post-spec quantity conflict
+  // Case 1: "Please quote AB-12 x 100 pcs, CD-34 x 200 pcs and EF-56." -> EF-56 retained with null qty & manualReview, blocks quote conversion until filled
+  await wc.executeJavaScript(`(() => {
+    window.__etradyApp.switchView("inquiry");
+    document.querySelector("#inquiryRawText").value = "Company: Cedar Sample Co.\\nEmail: buyer@cedar.example\\nPlease quote AB-12 x 100 pcs, CD-34 x 200 pcs and EF-56.";
+    window.__etradyApp.state.currentInquiry.sources = [];
+    document.querySelector("#inquiryAnalyzeBtn").click();
+  })()`);
+  await waitFor(wc, `window.__etradyApp.state.currentInquiry?.analysis?.items?.length === 3`);
+  const case1Ui = await wc.executeJavaScript(`(() => {
+    const a = window.__etradyApp.state.currentInquiry.analysis;
+    return {
+      items: a.items.map(i => ({ sku: i.sku, qty: i.quantity, missing: i.missingQuantity, modelQuote: i.modelQuote })),
+      manualBoxVisible: !document.querySelector("#inquiryManualReviewBox").classList.contains("hidden"),
+      manualBoxText: document.querySelector("#inquiryManualReviewBox").textContent,
+      missingBadgeCount: document.querySelectorAll("#inquiryItemsTableWrap .badge-warn").length,
+    };
+  })()`);
+  assert.equal(case1Ui.items.length, 3);
+  assert.equal(case1Ui.items[2].sku, "EF-56");
+  assert.equal(case1Ui.items[2].qty, null);
+  assert.equal(case1Ui.items[2].missing, true);
+  assert.match(case1Ui.items[2].modelQuote, /EF-56/);
+  assert.equal(case1Ui.manualBoxVisible, true);
+  assert.match(case1Ui.manualBoxText, /EF-56/);
+  assert.ok(case1Ui.missingBadgeCount >= 1);
+  await captureWindowPng(win, "v031-inquiry-missing-qty-ef56.png");
+
+  // Attempting to convert to quote while EF-56 has null quantity MUST be blocked both in UI and IPC!
+  await wc.executeJavaScript(`document.querySelector("#inquiryConvertToQuoteBtn").click()`);
+  await sleep(150);
+  const stillOnInquiry = await wc.executeJavaScript(`window.__etradyApp.state.view === "inquiry"`);
+  assert.equal(stillOnInquiry, true, "Convert to quote must be blocked when EF-56 is missing quantity");
+
+  const ipcMissingQtyErr = await wc.executeJavaScript(`(() => {
+    const a = window.__etradyApp.state.currentInquiry.analysis;
+    return window.etrady.run("confirmInquiry", {
+      customer: { company: "Cedar Sample Co.", email: "buyer@cedar.example" },
+      inquiry: a,
+      createQuote: true,
+    }).then(() => "UNEXPECTED_SUCCESS").catch(e => e.message);
+  })()`);
+  assert.match(ipcMissingQtyErr, /缺少采购数量/);
+
+  // User manually fills EF-56 quantity = 75 -> convert to quote succeeds with all 3 items -> fill prices -> export ACTUAL PDF
+  await wc.executeJavaScript(`(() => {
+    const inp = document.querySelector('[data-inq-item-field="quantity"][data-idx="2"]');
+    inp.value = "75";
+    inp.dispatchEvent(new Event("input", { bubbles: true }));
+    document.querySelector("#inquiryConvertToQuoteBtn").click();
+  })()`);
+  await waitFor(wc, `window.__etradyApp.state.view === "order" && window.__etradyApp.state.currentDoc.items.length === 3`);
+  const case1QuoteItems = await wc.executeJavaScript(`window.__etradyApp.state.currentDoc.items.map(i => [i.sku, i.quantity, i.unitPrice])`);
+  assert.deepEqual(case1QuoteItems, [
+    ["AB-12", 100, null],
+    ["CD-34", 200, null],
+    ["EF-56", 75, null],
+  ]);
+
+  const cedarPdfPath = path.join(ARTIFACT_DIR, "Etrady-v031-Three-Models-Quote.pdf");
+  await wc.executeJavaScript(`(() => {
+    const d = window.__etradyApp.state.currentDoc;
+    d.items[0].unitPrice = 10; d.items[0].price = 10;
+    d.items[1].unitPrice = 12; d.items[1].price = 12;
+    d.items[2].unitPrice = 8; d.items[2].price = 8;
+    window.__etradyApp.loadDocumentIntoEditor(d);
+  })()`);
+  await sleep(120);
+  const cedarPdfRes = await wc.executeJavaScript(`window.etrady.run("pdf", { ...window.__etradyApp.state.currentDoc, savePath: ${JSON.stringify(cedarPdfPath)} })`);
+  assert.ok(cedarPdfRes.bytes > 3000);
+  const cedarPdfInfo = await countPdfPagesAndText(fs.readFileSync(cedarPdfPath));
+  assert.match(cedarPdfInfo.text, /AB-12/);
+  assert.match(cedarPdfInfo.text, /CD-34/);
+  assert.match(cedarPdfInfo.text, /EF-56/);
+  assert.match(cedarPdfInfo.text, /4,000\.00/);
+
+  // Case 2: pendingItem flush both orders ("Model: AB-12 / Qty: 100 / Model: CD-34" and "Model: AB-12 / Model: CD-34 / Qty: 200")
+  await wc.executeJavaScript(`(() => {
+    window.__etradyApp.switchView("inquiry");
+    document.querySelector("#inquiryRawText").value = "Company: Cedar Sample Co.\\nModel: AB-12\\nQuantity: 100 pcs\\nModel: CD-34";
+    document.querySelector("#inquiryAnalyzeBtn").click();
+  })()`);
+  await waitFor(wc, `window.__etradyApp.state.currentInquiry?.analysis?.items?.length === 2 && window.__etradyApp.state.currentInquiry.analysis.items[1].sku === "CD-34"`);
+  const case2a = await wc.executeJavaScript(`window.__etradyApp.state.currentInquiry.analysis.items.map(i => [i.sku, i.quantity, i.missingQuantity])`);
+  assert.deepEqual(case2a, [["AB-12", 100, false], ["CD-34", null, true]]);
+
+  await wc.executeJavaScript(`(() => {
+    document.querySelector("#inquiryRawText").value = "Company: Cedar Sample Co.\\nModel: AB-12\\nModel: CD-34\\nQuantity: 200 pcs";
+    document.querySelector("#inquiryAnalyzeBtn").click();
+  })()`);
+  await waitFor(wc, `window.__etradyApp.state.currentInquiry?.analysis?.items?.length === 2 && window.__etradyApp.state.currentInquiry.analysis.items[0].quantity === null && window.__etradyApp.state.currentInquiry.analysis.items[1].quantity === 200`);
+
+  // Case 3: "Model: AB-12 / Quantity: 100 pcs / Specification: red / Quantity: 200 pcs" -> enters itemConflicts, blocks save & quote until user selects 200 pcs
+  await wc.executeJavaScript(`(() => {
+    document.querySelector("#inquiryRawText").value = "Company: Cedar Sample Co.\\nModel: AB-12\\nQuantity: 100 pcs\\nSpecification: red\\nQuantity: 200 pcs";
+    document.querySelector("#inquiryAnalyzeBtn").click();
+  })()`);
+  await waitFor(wc, `window.__etradyApp.state.currentInquiry?.analysis?.items?.[0]?.conflict === true && window.__etradyApp.state.currentInquiry.analysis.items[0].specification === "red"`);
+  const case3Ui = await wc.executeJavaScript(`(() => {
+    const a = window.__etradyApp.state.currentInquiry.analysis;
+    return {
+      draftQty: a.draft.quantity,
+      itemQty: a.items[0].quantity,
+      spec: a.items[0].specification,
+      opts: a.items[0].quantityOptions.map(o => o.quantity),
+    };
+  })()`);
+  assert.equal(case3Ui.draftQty, "");
+  assert.equal(case3Ui.itemQty, null);
+  assert.equal(case3Ui.spec, "red");
+  assert.deepEqual(case3Ui.opts, [100, 200]);
+
+  const case3BlockedErr = await wc.executeJavaScript(`(() => {
+    const a = window.__etradyApp.state.currentInquiry.analysis;
+    return window.etrady.run("confirmInquiry", {
+      customer: { company: "Cedar Sample Co." },
+      inquiry: a,
+      createQuote: true,
+    }).then(() => "UNEXPECTED_SUCCESS").catch(e => e.message);
+  })()`);
+  assert.match(case3BlockedErr, /冲突/);
+
+  // User clicks "采用 200 pcs" -> converts to quote -> verifies AB-12 / red / 200 -> fills price 15 -> exports PDF
+  await wc.executeJavaScript(`(() => {
+    document.querySelector('[data-item-resolve="0:1"]').click();
+  })()`);
+  await waitFor(wc, `window.__etradyApp.state.currentInquiry.analysis.items[0].quantity === 200 && window.__etradyApp.state.currentInquiry.analysis.items[0].conflict === false`);
+  await wc.executeJavaScript(`document.querySelector("#inquiryConvertToQuoteBtn").click()`);
+  await waitFor(wc, `window.__etradyApp.state.view === "order" && window.__etradyApp.state.currentDoc.items.length === 1 && window.__etradyApp.state.currentDoc.items[0].quantity === 200`);
+  const case3QuoteCheck = await wc.executeJavaScript(`window.__etradyApp.state.currentDoc.items[0]`);
+  assert.equal(case3QuoteCheck.sku, "AB-12");
+  assert.equal(case3QuoteCheck.specification, "red");
+  assert.equal(case3QuoteCheck.quantity, 200);
+  assert.equal(case3QuoteCheck.unitPrice, null);
+
+  // B7. CSV Preview Panel UI verification (minimal CSV + conflict detection)
   await wc.executeJavaScript(`(async () => {
     window.__etradyApp.switchView("products");
     const firstCsv = "SKU,name,price,currency\\nMIN-CSV-1,Minimal Cable,4.25,EUR";
@@ -513,13 +648,16 @@ async function run({ app, win, store, model, wa, renderPdf, renderPackingPdf, ru
   console.log(
     JSON.stringify({
       ok: true,
-      version: "0.3.0",
+      version: "0.3.1",
       cleanWorkspaceZeroDemoPollution: true,
       mapleZeroFabricationVerified: true,
       sameSkuConflictBlockedAndResolved: true,
       missingPricePdfGateVerified: true,
       zeroPriceSampleAndReloadVerified: true,
       singleLineMultiProductChatVerified: true,
+      v031Case1MissingEf56BlockedAndResolved: true,
+      v031Case2PendingFlushBothOrdersVerified: true,
+      v031Case3PostSpecConflictBlockedAndResolved: true,
       csvPreviewVerified: true,
       actualPdfPages: {
         mapleEurQuote: maplePdfInfo.numPages,

@@ -950,6 +950,7 @@ function formatAnalysisForUi(rawAnalysis) {
       currency: matchedProd?.currency || "",
       conflict: Boolean(it.conflict),
       conflictType: it.conflictType || "",
+      missingQuantity: Boolean(it.missingQuantity || (!it.conflict && qtyVal == null)),
       quantityOptions: Array.isArray(it.quantityOptions)
         ? it.quantityOptions.map(opt => ({
             ...opt,
@@ -1340,13 +1341,22 @@ function handlers() {
       const custInput = input?.customer || {};
 
       // Block saving if any unresolved field conflict or item quantity conflict remains!
-      const unresolvedField = Object.entries(inq.fields || {}).find(([, meta]) => meta?.unresolvedConflict && !String(draft[meta.key] || "").trim());
+      const unresolvedField = Object.entries(inq.fields || {}).find(
+        ([fieldKey, meta]) => meta?.unresolvedConflict && !String(draft[fieldKey] || "").trim()
+      );
       if (unresolvedField) {
-        throw new Error("存在尚未人工确认的多来源字段冲突，请先选择采用项后再保存。");
+        throw new Error(`字段「${unresolvedField[0]}」存在尚未人工确认的多来源冲突，请先选择采用项后再保存。`);
       }
       const unresolvedItem = (inq.items || []).find(it => it.conflict && (it.quantity == null || it.quantity === ""));
       if (unresolvedItem) {
         throw new Error(`商品「${unresolvedItem.sku || unresolvedItem.model}」存在未解决的数量冲突，请先选择采用数量或明确拆分为多行。`);
+      }
+      if (input?.createQuote) {
+        const missingQtyItems = (inq.items || []).filter(it => optNum(it.quantity) == null || !(optNum(it.quantity) > 0));
+        if (missingQtyItems.length) {
+          const names = missingQtyItems.map(it => it.sku || it.model || "未命名商品").join("、");
+          throw new Error(`商品「${names}」缺少采购数量，请先人工补充数量后再转为报价单（可先点击「确认保存客户与询盘档案」暂存待跟进）。`);
+        }
       }
 
       const companyName = domain.trim(draft.company || custInput.company || "", 300);
@@ -1585,7 +1595,7 @@ async function createWorkspace() {
     minWidth: 1024,
     minHeight: 700,
     show: false,
-    title: "Etrady 外贸智能工作台 · v0.3.0",
+    title: "Etrady 外贸智能工作台 · v0.3.1",
     icon: path.join(__dirname, "../build/icon.png"),
     webPreferences: windowOptions("preload.cjs"),
   });
