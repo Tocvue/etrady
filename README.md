@@ -1,6 +1,6 @@
-# Etrady Public · v0.3.3（单机智能外贸单据、AI 询盘与内置 WTransor 翻译工作台）
+# Etrady Public · v0.4.0（单机外贸单据、混装装箱与内置 WTransor 翻译工作台）
 
-Etrady Public 是一款**本地优先（Local-First）、完全单机运行**的外贸业务单据、AI 询盘提取、混装装箱核算与内置 WhatsApp 实时翻译（WTransor 0.1.9 内核）桌面工作台。
+Etrady Public 是一款**本地优先（Local-First）、完全单机运行**的外贸业务单据、混装装箱核算与内置 WhatsApp 实时翻译（WTransor 0.1.9 内核）桌面工作台。
 
 - **完全单机存储与离线制单**：客户库、产品库（含图片与阶梯价）、询盘草稿、历史单据、独立混装装箱单与企业抬头全部保存在本机数据目录（`workspace.json`），无需云端账号、无需联网即可完成全部单据录入、所见即所得实时预览与 A4 PDF 导出。
 - **可选联网边界清晰**：仅当用户主动打开内置 WhatsApp 翻译工作区（WTransor）或主动配置并触发在线大模型（DeepSeek / Kimi / 智谱 GLM / OpenAI 兼容接口）及公开网页资料补充时才发起受控网络请求；API 密钥通过系统级 `safeStorage`（macOS Keychain / Windows DPAPI）加密保存在本机。
@@ -81,10 +81,15 @@ npm run pack:mac
 npm run pack:win
 ```
 
-### v0.3.3 安装包输出路径
-- macOS Apple Silicon (`arm64`): `release/Etrady-Public-0.3.3-mac-arm64.dmg`
-- macOS Intel (`x64`): `release/Etrady-Public-0.3.3-mac-x64.dmg`
-- Windows (`x64`): `release/Etrady-Public-0.3.3-win-x64.exe`
+### v0.4.0 安装包输出路径
+- macOS Apple Silicon (`arm64`): `release/Etrady-Public-0.4.0-mac-arm64.dmg`
+- macOS Intel (`x64`): `release/Etrady-Public-0.4.0-mac-x64.dmg`
+- Windows (`x64`): `release/Etrady-Public-0.4.0-win-x64.exe`
+
+### v0.4.0 界面精简与笔记本宽屏排版优化
+- **移除 AI 询盘工作台 / AI 询盘提取模块**：聚焦核心单机外贸制单、客户/产品库、混装装箱单与 WTransor WhatsApp 翻译体验，精简侧边栏与工具栏。
+- **WTransor 升级为主导航核心工作区**：置于原询盘工作台位置，支持一键启动/聚焦独立 WhatsApp 翻译窗口、实时状态概览、快捷翻译/代理开关及内置消息翻译测试台。
+- **单据与装箱单预览移至录入表单下方**：取消左右分栏拥挤布局，表单全宽录入、A4 单据（默认 90%）与横向装箱单（默认 82%）全宽置于表单下方，附「跳至下方预览 / 返回上方编辑」快捷定位，全面适配小屏笔记本电脑。
 
 ### v0.3.3 模型端点解析、密钥保护与错误提示修复
 - **Base URL 与完整 Endpoint 统一解析**：支持用户填写 Base URL（如 `https://api.deepseek.com/`、`https://api.deepseek.com/v1/`、`https://api.moonshot.cn/v1`、`http://127.0.0.1:11434/v1`）或完整端点（如 `https://api.deepseek.com/chat/completions`、`http://127.0.0.1:11434/api/chat`），自动补全目标路径且不重复拼接；DeepSeek 默认预设对齐官方文档 `https://api.deepseek.com/chat/completions` 与 `deepseek-flash`，并同时兼容本地 Ollama 原生 `/api/chat` 与 OpenAI 兼容 `/v1/chat/completions`。

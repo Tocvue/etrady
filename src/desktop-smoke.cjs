@@ -207,108 +207,86 @@ async function run({ app, win, store, model, wa, renderPdf, renderPackingPdf, ru
   `);
   await waitFor(wc, `window.__etradyApp.state.company?.sellerName === "Northwind Fictional Supply Co., Ltd."`);
 
-  // B1. Exact Maple Sample Ltd / ZX-500 input with EMPTY product catalog
+  // B1. v0.4.0 Navigation & Module Cleanup Verification:
+  //   - AI Inquiry Workbench completely removed
+  //   - WTransor placed in exact former Inquiry slot (#3 under 核心业务, between 外贸业务单据 and 装箱数据录入)
+  win.setSize(1280, 800);
+  await sleep(120);
+  const navCheck = await wc.executeJavaScript(`(() => {
+    const coreNav = [...document.querySelectorAll(".sidebar-nav .nav-group:first-child .nav-item")].map(b => ({
+      view: b.dataset.view,
+      label: b.querySelector(".nav-label")?.textContent?.trim(),
+    }));
+    return {
+      coreNav,
+      hasInquiryView: Boolean(document.querySelector("#view-inquiry")),
+      hasInquiryNav: Boolean(document.querySelector("[data-view=inquiry]")),
+      hasQuickInquiryBtn: Boolean(document.querySelector("#quickInquiryBtn")),
+      hasWtransorView: Boolean(document.querySelector("#view-wtransor")),
+    };
+  })()`);
+  assert.equal(navCheck.hasInquiryView, false, "view-inquiry must be removed");
+  assert.equal(navCheck.hasInquiryNav, false, "inquiry nav item must be removed");
+  assert.equal(navCheck.hasQuickInquiryBtn, false, "quick inquiry button must be removed");
+  assert.equal(navCheck.hasWtransorView, true, "view-wtransor must exist");
+  assert.deepEqual(
+    navCheck.coreNav.map(n => n.view),
+    ["dashboard", "order", "wtransor", "packing"],
+    "WTransor must sit in the exact former AI Inquiry Workbench slot"
+  );
+
+  // Switch to WTransor workspace view and capture screenshot
+  await wc.executeJavaScript(`window.__etradyApp.switchView("wtransor")`);
+  await sleep(120);
+  await captureWindowPng(win, "v040-wtransor-workspace-1280.png");
+
+  // B2. v0.4.0 Laptop-Friendly Stacked Layout (1280x800):
+  //   Order entry forms at full width on TOP, live A4 preview strictly BELOW all forms!
   await wc.executeJavaScript(`(() => {
-    window.__etradyApp.switchView("inquiry");
-    document.querySelector("#inquiryRawText").value = "Company: Maple Sample Ltd\\nModel: ZX-500\\nQuantity: 120 pcs\\nEmail: anna@maple.example";
-    document.querySelector("#inquiryWebsiteUrl").value = "";
-    window.__etradyApp.state.currentInquiry.sources = [];
-    document.querySelector("#inquiryAnalyzeBtn").click();
+    const d = window.__etradyApp.createDefaultOrderDoc("quotation");
+    d.buyer = { company: "Maple Sample Ltd", email: "anna@maple.example" };
+    d.items = [{
+      sku: "ZX-500",
+      name: "Precision Valve ZX-500",
+      specification: "EU plug",
+      unit: "pcs",
+      quantity: 500,
+      unitPrice: null,
+      price: null,
+      hsCode: "",
+      origin: "",
+      image: "",
+      priceRanges: [],
+    }];
+    window.__etradyApp.loadDocumentIntoEditor(d);
+    window.__etradyApp.switchView("order");
   })()`);
-  await waitFor(wc, `window.__etradyApp.state.currentInquiry?.analysis?.draft?.company === "Maple Sample Ltd"`);
+  await sleep(180);
 
-  const mapleUiCheck = await wc.executeJavaScript(`(() => {
-    const a = window.__etradyApp.state.currentInquiry.analysis;
+  const orderLayout = await wc.executeJavaScript(`(() => {
+    const editorRect = document.querySelector("#view-order .editor-panel").getBoundingClientRect();
+    const previewRect = document.querySelector("#orderPreviewPanel").getBoundingClientRect();
+    const paperRect = document.querySelector("#documentPaper").getBoundingClientRect();
     return {
-      draft: a.draft,
-      item: a.items[0],
-      itemCount: a.items.length,
+      editorTop: editorRect.top,
+      editorBottom: editorRect.bottom,
+      editorWidth: editorRect.width,
+      previewTop: previewRect.top,
+      previewWidth: previewRect.width,
+      paperWidth: paperRect.width,
     };
   })()`);
-  assert.equal(mapleUiCheck.draft.company, "Maple Sample Ltd");
-  assert.equal(mapleUiCheck.draft.email, "anna@maple.example");
-  assert.equal(mapleUiCheck.draft.model, "ZX-500");
-  assert.equal(mapleUiCheck.draft.quantity, "120 pcs");
-  assert.equal(mapleUiCheck.draft.targetPrice, "", "Must NOT fabricate targetPrice");
-  assert.equal(mapleUiCheck.draft.paymentTerms, "", "Must NOT fabricate paymentTerms");
-  assert.equal(mapleUiCheck.draft.incoterm, "", "Must NOT fabricate incoterm");
-  assert.equal(mapleUiCheck.draft.specification, "", "Must NOT fabricate specification from ZX-500");
-  assert.equal(mapleUiCheck.itemCount, 1);
-  assert.equal(mapleUiCheck.item.sku, "ZX-500");
-  assert.equal(mapleUiCheck.item.specification, "", "ZX-500 must NOT parse 500 as specification");
-  assert.equal(mapleUiCheck.item.unitPrice, null, "Empty catalog must leave unitPrice as null, NOT 18.5");
-  assert.equal(mapleUiCheck.item.quantity, 120);
-  assert.equal(mapleUiCheck.item.modelQuote, "Model: ZX-500");
-  assert.equal(mapleUiCheck.item.quantityQuote, "Quantity: 120 pcs");
+  assert.ok(orderLayout.previewTop >= orderLayout.editorBottom - 2, `Preview (${orderLayout.previewTop}) must sit BELOW editor forms (${orderLayout.editorBottom})`);
+  assert.ok(orderLayout.editorWidth >= 900, `Editor panel must have full comfortable laptop width, got ${orderLayout.editorWidth}`);
+  assert.ok(orderLayout.previewWidth >= 900, `Preview panel must have full comfortable laptop width, got ${orderLayout.previewWidth}`);
+  await captureWindowPng(win, "v040-order-forms-top-1280.png");
 
-  // B2. Single-line multi-product chat ("Please quote AB-12 x 100 pcs, CD-34 x 200 pcs.")
-  await wc.executeJavaScript(`(() => {
-    document.querySelector("#inquiryRawText").value = "Company: Maple Sample Ltd\\nEmail: anna@maple.example\\nPlease quote AB-12 x 100 pcs, CD-34 x 200 pcs.";
-    document.querySelector("#inquiryAnalyzeBtn").click();
-  })()`);
-  await waitFor(wc, `window.__etradyApp.state.currentInquiry?.analysis?.items?.length === 2`);
-  const multiChatUi = await wc.executeJavaScript(`(() => {
-    const a = window.__etradyApp.state.currentInquiry.analysis;
-    return {
-      qtyStatus: a.fields.quantity.status,
-      items: a.items.map(i => ({ sku: i.sku, qty: i.quantity, quote: i.quote })),
-    };
-  })()`);
-  assert.equal(multiChatUi.qtyStatus, "found");
-  assert.deepEqual(multiChatUi.items, [
-    { sku: "AB-12", qty: 100, quote: "AB-12 x 100 pcs" },
-    { sku: "CD-34", qty: 200, quote: "CD-34 x 200 pcs" },
-  ]);
+  // Scroll down to preview panel and capture screenshot verifying crisp full-width preview below forms
+  await wc.executeJavaScript(`document.querySelector("#orderPreviewPanel").scrollIntoView({ behavior: "instant", block: "start" })`);
+  await sleep(160);
+  await captureWindowPng(win, "v040-order-preview-below-1280.png");
 
-  // B3. Same-SKU Conflict ("Model: ZX-500 / Quantity: 120 pcs / Model: ZX-500 / Quantity: 500 pcs")
-  await wc.executeJavaScript(`(() => {
-    document.querySelector("#inquiryRawText").value = "Company: Maple Sample Ltd\\nEmail: anna@maple.example\\nModel: ZX-500\\nQuantity: 120 pcs\\nModel: ZX-500\\nQuantity: 500 pcs";
-    document.querySelector("#inquiryAnalyzeBtn").click();
-  })()`);
-  await waitFor(wc, `window.__etradyApp.state.currentInquiry?.analysis?.items?.[0]?.conflict === true`);
-
-  const conflictUi = await wc.executeJavaScript(`(() => {
-    const a = window.__etradyApp.state.currentInquiry.analysis;
-    return {
-      draftQty: a.draft.quantity,
-      unresolved: a.fields.quantity.unresolvedConflict,
-      itemQty: a.items[0].quantity,
-      options: a.items[0].quantityOptions.map(o => o.quantity),
-    };
-  })()`);
-  assert.equal(conflictUi.draftQty, "", "Conflict quantity must NOT auto-pick 120");
-  assert.equal(conflictUi.unresolved, true);
-  assert.equal(conflictUi.itemQty, null);
-  assert.deepEqual(conflictUi.options, [120, 500]);
-  await captureWindowPng(win, "v030-inquiry-conflict-unresolved.png");
-
-  // User explicitly clicks "采用 500 pcs" (option index 1) -> syncs to item & draft -> converts to Quote!
-  await wc.executeJavaScript(`document.querySelector('[data-item-resolve="0:1"]').click()`);
-  await waitFor(wc, `window.__etradyApp.state.currentInquiry.analysis.items[0].quantity === 500 && window.__etradyApp.state.currentInquiry.analysis.items[0].conflict === false`);
-
-  await wc.executeJavaScript(`document.querySelector("#inquiryConvertToQuoteBtn").click()`);
-  await waitFor(wc, `window.__etradyApp.state.view === "order" && window.__etradyApp.state.currentDoc.items.length === 1`);
-
-  // Verify converted quote has NO fabricated unitPrice (null), NO fabricated HS code, NO fabricated weights!
-  const convertedCheck = await wc.executeJavaScript(`(() => {
-    const d = window.__etradyApp.state.currentDoc;
-    return {
-      buyer: d.buyer.company,
-      sku: d.items[0].sku,
-      qty: d.items[0].quantity,
-      unitPrice: d.items[0].unitPrice,
-      hsCode: d.items[0].hsCode,
-      incoterm: d.incoterm,
-    };
-  })()`);
-  assert.equal(convertedCheck.buyer, "Maple Sample Ltd");
-  assert.equal(convertedCheck.sku, "ZX-500");
-  assert.equal(convertedCheck.qty, 500);
-  assert.equal(convertedCheck.unitPrice, null);
-  assert.equal(convertedCheck.hsCode, "");
-  assert.equal(convertedCheck.incoterm, "");
-
-  // B4. Formal PDF Export Gate: attempting PDF export with missing unitPrice MUST be rejected!
+  // B3. Formal PDF Export Gate: attempting PDF export with missing unitPrice MUST be rejected!
   const pdfGateError = await wc.executeJavaScript(`
     window.etrady.run("pdf", { ...window.__etradyApp.state.currentDoc, savePath: "/tmp/should-fail.pdf" })
       .then(() => "UNEXPECTED_SUCCESS")
@@ -316,14 +294,13 @@ async function run({ app, win, store, model, wa, renderPdf, renderPackingPdf, ru
   `);
   assert.match(pdfGateError, /缺少单价/, "Missing unit price must block formal PDF export");
 
-  // B5. Fill real EUR unit price (18.50), add free sample row (explicit price = 0), discount = 10, freight = 20 -> Save -> Reload Store from disk -> Export ACTUAL PDF!
+  // B4. Fill real EUR unit price (18.50) + explicit 0 free sample -> Save -> Reload from disk -> Export ACTUAL PDF!
   const maplePdfPath = path.join(ARTIFACT_DIR, "Etrady-v030-Maple-EUR-Quote.pdf");
   await wc.executeJavaScript(`(() => {
     const d = window.__etradyApp.state.currentDoc;
     d.currency = "EUR";
     d.incoterm = "FOB";
     d.portOfLoading = "Ningbo";
-    d.items[0].name = "Precision Valve ZX-500";
     d.items[0].unitPrice = 18.50;
     d.items[0].price = 18.50;
     d.items.push({
@@ -347,15 +324,12 @@ async function run({ app, win, store, model, wa, renderPdf, renderPackingPdf, ru
   await wc.executeJavaScript(`document.querySelector("#orderSaveBtn").click()`);
   await waitFor(wc, `window.__etradyApp.state.documents.length === 1`);
 
-  // Reload Store directly from disk to verify persistence across app restart!
   const diskReloaded = new Store(app.getPath("userData"));
   assert.equal(diskReloaded.data.documents.length, 1);
   assert.equal(diskReloaded.data.documents[0].currency, "EUR");
-  assert.equal(diskReloaded.data.documents[0].lines[0].quantity, 500);
   assert.equal(diskReloaded.data.documents[0].lines[0].price, 18.5);
   assert.equal(diskReloaded.data.documents[0].lines[1].price, 0);
 
-  // Export ACTUAL PDF binary for Maple EUR Quote
   const maplePdfRes = await wc.executeJavaScript(`
     window.etrady.run("pdf", { ...window.__etradyApp.state.currentDoc, savePath: ${JSON.stringify(maplePdfPath)} })
   `);
@@ -366,273 +340,6 @@ async function run({ app, win, store, model, wa, renderPdf, renderPackingPdf, ru
   assert.match(maplePdfInfo.text, /EUR 18\.50/);
   assert.match(maplePdfInfo.text, /EUR 0\.00/);
   assert.match(maplePdfInfo.text, /EUR 9,260\.00/);
-
-  // B6. v0.3.1 E2E Cases 1-3: missing-quantity EF-56, pendingItem flush both directions, and post-spec quantity conflict
-  // Case 1: "Please quote AB-12 x 100 pcs, CD-34 x 200 pcs and EF-56." -> EF-56 retained with null qty & manualReview, blocks quote conversion until filled
-  await wc.executeJavaScript(`(() => {
-    window.__etradyApp.switchView("inquiry");
-    document.querySelector("#inquiryRawText").value = "Company: Cedar Sample Co.\\nEmail: buyer@cedar.example\\nPlease quote AB-12 x 100 pcs, CD-34 x 200 pcs and EF-56.";
-    window.__etradyApp.state.currentInquiry.sources = [];
-    document.querySelector("#inquiryAnalyzeBtn").click();
-  })()`);
-  await waitFor(wc, `window.__etradyApp.state.currentInquiry?.analysis?.items?.length === 3`);
-  const case1Ui = await wc.executeJavaScript(`(() => {
-    const a = window.__etradyApp.state.currentInquiry.analysis;
-    return {
-      items: a.items.map(i => ({ sku: i.sku, qty: i.quantity, missing: i.missingQuantity, modelQuote: i.modelQuote })),
-      manualBoxVisible: !document.querySelector("#inquiryManualReviewBox").classList.contains("hidden"),
-      manualBoxText: document.querySelector("#inquiryManualReviewBox").textContent,
-      missingBadgeCount: document.querySelectorAll("#inquiryItemsTableWrap .badge-warn").length,
-    };
-  })()`);
-  assert.equal(case1Ui.items.length, 3);
-  assert.equal(case1Ui.items[2].sku, "EF-56");
-  assert.equal(case1Ui.items[2].qty, null);
-  assert.equal(case1Ui.items[2].missing, true);
-  assert.match(case1Ui.items[2].modelQuote, /EF-56/);
-  assert.equal(case1Ui.manualBoxVisible, true);
-  assert.match(case1Ui.manualBoxText, /EF-56/);
-  assert.ok(case1Ui.missingBadgeCount >= 1);
-  await captureWindowPng(win, "v031-inquiry-missing-qty-ef56.png");
-
-  // Attempting to convert to quote while EF-56 has null quantity MUST be blocked both in UI and IPC!
-  await wc.executeJavaScript(`document.querySelector("#inquiryConvertToQuoteBtn").click()`);
-  await sleep(150);
-  const stillOnInquiry = await wc.executeJavaScript(`window.__etradyApp.state.view === "inquiry"`);
-  assert.equal(stillOnInquiry, true, "Convert to quote must be blocked when EF-56 is missing quantity");
-
-  const ipcMissingQtyErr = await wc.executeJavaScript(`(() => {
-    const a = window.__etradyApp.state.currentInquiry.analysis;
-    return window.etrady.run("confirmInquiry", {
-      customer: { company: "Cedar Sample Co.", email: "buyer@cedar.example" },
-      inquiry: a,
-      createQuote: true,
-    }).then(() => "UNEXPECTED_SUCCESS").catch(e => e.message);
-  })()`);
-  assert.match(ipcMissingQtyErr, /缺少采购数量/);
-
-  // User manually fills EF-56 quantity = 75 -> convert to quote succeeds with all 3 items -> fill prices -> export ACTUAL PDF
-  await wc.executeJavaScript(`(() => {
-    const inp = document.querySelector('[data-inq-item-field="quantity"][data-idx="2"]');
-    inp.value = "75";
-    inp.dispatchEvent(new Event("input", { bubbles: true }));
-    document.querySelector("#inquiryConvertToQuoteBtn").click();
-  })()`);
-  await waitFor(wc, `window.__etradyApp.state.view === "order" && window.__etradyApp.state.currentDoc.items.length === 3`);
-  const case1QuoteItems = await wc.executeJavaScript(`window.__etradyApp.state.currentDoc.items.map(i => [i.sku, i.quantity, i.unitPrice])`);
-  assert.deepEqual(case1QuoteItems, [
-    ["AB-12", 100, null],
-    ["CD-34", 200, null],
-    ["EF-56", 75, null],
-  ]);
-
-  const cedarPdfPath = path.join(ARTIFACT_DIR, "Etrady-v031-Three-Models-Quote.pdf");
-  await wc.executeJavaScript(`(() => {
-    const d = window.__etradyApp.state.currentDoc;
-    d.items[0].unitPrice = 10; d.items[0].price = 10;
-    d.items[1].unitPrice = 12; d.items[1].price = 12;
-    d.items[2].unitPrice = 8; d.items[2].price = 8;
-    window.__etradyApp.loadDocumentIntoEditor(d);
-  })()`);
-  await sleep(120);
-  const cedarPdfRes = await wc.executeJavaScript(`window.etrady.run("pdf", { ...window.__etradyApp.state.currentDoc, savePath: ${JSON.stringify(cedarPdfPath)} })`);
-  assert.ok(cedarPdfRes.bytes > 3000);
-  const cedarPdfInfo = await countPdfPagesAndText(fs.readFileSync(cedarPdfPath));
-  assert.match(cedarPdfInfo.text, /AB-12/);
-  assert.match(cedarPdfInfo.text, /CD-34/);
-  assert.match(cedarPdfInfo.text, /EF-56/);
-  assert.match(cedarPdfInfo.text, /4,000\.00/);
-
-  // Case 2: pendingItem flush both orders ("Model: AB-12 / Qty: 100 / Model: CD-34" and "Model: AB-12 / Model: CD-34 / Qty: 200")
-  await wc.executeJavaScript(`(() => {
-    window.__etradyApp.switchView("inquiry");
-    document.querySelector("#inquiryRawText").value = "Company: Cedar Sample Co.\\nModel: AB-12\\nQuantity: 100 pcs\\nModel: CD-34";
-    document.querySelector("#inquiryAnalyzeBtn").click();
-  })()`);
-  await waitFor(wc, `window.__etradyApp.state.currentInquiry?.analysis?.items?.length === 2 && window.__etradyApp.state.currentInquiry.analysis.items[1].sku === "CD-34"`);
-  const case2a = await wc.executeJavaScript(`window.__etradyApp.state.currentInquiry.analysis.items.map(i => [i.sku, i.quantity, i.missingQuantity])`);
-  assert.deepEqual(case2a, [["AB-12", 100, false], ["CD-34", null, true]]);
-
-  await wc.executeJavaScript(`(() => {
-    document.querySelector("#inquiryRawText").value = "Company: Cedar Sample Co.\\nModel: AB-12\\nModel: CD-34\\nQuantity: 200 pcs";
-    document.querySelector("#inquiryAnalyzeBtn").click();
-  })()`);
-  await waitFor(wc, `window.__etradyApp.state.currentInquiry?.analysis?.items?.length === 2 && window.__etradyApp.state.currentInquiry.analysis.items[0].quantity === null && window.__etradyApp.state.currentInquiry.analysis.items[1].quantity === 200`);
-
-  // Case 3: "Model: AB-12 / Quantity: 100 pcs / Specification: red / Quantity: 200 pcs" -> enters itemConflicts, blocks save & quote until user selects 200 pcs
-  await wc.executeJavaScript(`(() => {
-    document.querySelector("#inquiryRawText").value = "Company: Cedar Sample Co.\\nModel: AB-12\\nQuantity: 100 pcs\\nSpecification: red\\nQuantity: 200 pcs";
-    document.querySelector("#inquiryAnalyzeBtn").click();
-  })()`);
-  await waitFor(wc, `window.__etradyApp.state.currentInquiry?.analysis?.items?.[0]?.conflict === true && window.__etradyApp.state.currentInquiry.analysis.items[0].specification === "red"`);
-  const case3Ui = await wc.executeJavaScript(`(() => {
-    const a = window.__etradyApp.state.currentInquiry.analysis;
-    return {
-      draftQty: a.draft.quantity,
-      itemQty: a.items[0].quantity,
-      spec: a.items[0].specification,
-      opts: a.items[0].quantityOptions.map(o => o.quantity),
-    };
-  })()`);
-  assert.equal(case3Ui.draftQty, "");
-  assert.equal(case3Ui.itemQty, null);
-  assert.equal(case3Ui.spec, "red");
-  assert.deepEqual(case3Ui.opts, [100, 200]);
-
-  const case3BlockedErr = await wc.executeJavaScript(`(() => {
-    const a = window.__etradyApp.state.currentInquiry.analysis;
-    return window.etrady.run("confirmInquiry", {
-      customer: { company: "Cedar Sample Co." },
-      inquiry: a,
-      createQuote: true,
-    }).then(() => "UNEXPECTED_SUCCESS").catch(e => e.message);
-  })()`);
-  assert.match(case3BlockedErr, /冲突/);
-
-  // User clicks "采用 200 pcs" -> converts to quote -> verifies AB-12 / red / 200 -> fills price 15 -> exports PDF
-  await wc.executeJavaScript(`(() => {
-    document.querySelector('[data-item-resolve="0:1"]').click();
-  })()`);
-  await waitFor(wc, `window.__etradyApp.state.currentInquiry.analysis.items[0].quantity === 200 && window.__etradyApp.state.currentInquiry.analysis.items[0].conflict === false`);
-  await wc.executeJavaScript(`document.querySelector("#inquiryConvertToQuoteBtn").click()`);
-  await waitFor(wc, `window.__etradyApp.state.view === "order" && window.__etradyApp.state.currentDoc.items.length === 1 && window.__etradyApp.state.currentDoc.items[0].quantity === 200`);
-  const case3QuoteCheck = await wc.executeJavaScript(`window.__etradyApp.state.currentDoc.items[0]`);
-  assert.equal(case3QuoteCheck.sku, "AB-12");
-  assert.equal(case3QuoteCheck.specification, "red");
-  assert.equal(case3QuoteCheck.quantity, 200);
-  assert.equal(case3QuoteCheck.unitPrice, null);
-
-  // B6b. v0.3.2 E2E Cases: same SKU with multiple specs (same qty, partial missing qty pipe & multi-line) -> UI -> save -> quote -> ACTUAL PDF
-  // v0.3.2-1: "ZX-500 | 100 pcs | EU plug" + "ZX-500 | 100 pcs | US plug" -> BOTH preserved in UI, quote, and PDF
-  await wc.executeJavaScript(`(() => {
-    window.__etradyApp.switchView("inquiry");
-    document.querySelector("#inquiryRawText").value = "Company: Nordic Demo GmbH\\nEmail: procurement@nordic.example\\nZX-500 | 100 pcs | EU plug\\nZX-500 | 100 pcs | US plug";
-    window.__etradyApp.state.currentInquiry.sources = [];
-    document.querySelector("#inquiryAnalyzeBtn").click();
-  })()`);
-  await waitFor(wc, `window.__etradyApp.state.currentInquiry?.analysis?.items?.length === 2 && window.__etradyApp.state.currentInquiry.analysis.items[1].specification === "US plug"`);
-  const v032SameQtyUi = await wc.executeJavaScript(`window.__etradyApp.state.currentInquiry.analysis.items.map(i => [i.sku, i.specification, i.quantity, Boolean(i.missingQuantity)])`);
-  assert.deepEqual(v032SameQtyUi, [
-    ["ZX-500", "EU plug", 100, false],
-    ["ZX-500", "US plug", 100, false],
-  ]);
-
-  await wc.executeJavaScript(`document.querySelector("#inquiryConvertToQuoteBtn").click()`);
-  await waitFor(wc, `window.__etradyApp.state.view === "order" && window.__etradyApp.state.currentDoc.items.length === 2 && window.__etradyApp.state.currentDoc.items[1].specification === "US plug"`);
-  const v032SameQtyPdfPath = path.join(ARTIFACT_DIR, "Etrady-v032-SameSku-TwoSpecs-SameQty.pdf");
-  await wc.executeJavaScript(`(() => {
-    const d = window.__etradyApp.state.currentDoc;
-    d.items[0].unitPrice = 14; d.items[0].price = 14;
-    d.items[1].unitPrice = 15; d.items[1].price = 15;
-    window.__etradyApp.loadDocumentIntoEditor(d);
-  })()`);
-  await sleep(120);
-  const v032SameQtyPdfRes = await wc.executeJavaScript(`window.etrady.run("pdf", { ...window.__etradyApp.state.currentDoc, savePath: ${JSON.stringify(v032SameQtyPdfPath)} })`);
-  assert.ok(v032SameQtyPdfRes.bytes > 3000);
-  const v032SameQtyPdfInfo = await countPdfPagesAndText(fs.readFileSync(v032SameQtyPdfPath));
-  assert.match(v032SameQtyPdfInfo.text, /ZX-500/);
-  assert.match(v032SameQtyPdfInfo.text, /EU plug/);
-  assert.match(v032SameQtyPdfInfo.text, /US plug/);
-  assert.match(v032SameQtyPdfInfo.text, /2,900\.00/);
-  assert.doesNotMatch(v032SameQtyPdfInfo.text, /FCA Shenzhen/, "Empty incoterm must not fabricate FCA Shenzhen in PDF clauses");
-
-  // v0.3.2-2: "ZX-500 | 100 pcs | EU plug" + "ZX-500 | US plug" -> US plug retained as null qty, quote blocked, save-only succeeds, then fill 60 -> quote -> PDF
-  await wc.executeJavaScript(`(() => {
-    window.__etradyApp.switchView("inquiry");
-    document.querySelector("#inquiryRawText").value = "Company: Nordic Demo GmbH\\nEmail: procurement@nordic.example\\nZX-500 | 100 pcs | EU plug\\nZX-500 | US plug";
-    window.__etradyApp.state.currentInquiry.sources = [];
-    document.querySelector("#inquiryAnalyzeBtn").click();
-  })()`);
-  await waitFor(wc, `window.__etradyApp.state.currentInquiry?.analysis?.items?.length === 2 && window.__etradyApp.state.currentInquiry.analysis.items[1].quantity === null`);
-  const v032PartialUi = await wc.executeJavaScript(`(() => {
-    const a = window.__etradyApp.state.currentInquiry.analysis;
-    return {
-      items: a.items.map(i => ({ sku: i.sku, spec: i.specification, qty: i.quantity, missing: i.missingQuantity })),
-      manualText: document.querySelector("#inquiryManualReviewBox").textContent,
-      manualVisible: !document.querySelector("#inquiryManualReviewBox").classList.contains("hidden"),
-    };
-  })()`);
-  assert.deepEqual(v032PartialUi.items, [
-    { sku: "ZX-500", spec: "EU plug", qty: 100, missing: false },
-    { sku: "ZX-500", spec: "US plug", qty: null, missing: true },
-  ]);
-  assert.equal(v032PartialUi.manualVisible, true);
-  assert.match(v032PartialUi.manualText, /ZX-500（US plug）/);
-  await captureWindowPng(win, "v032-inquiry-same-sku-partial-missing.png");
-
-  // Direct convert to quote MUST be blocked in UI and IPC
-  await wc.executeJavaScript(`document.querySelector("#inquiryConvertToQuoteBtn").click()`);
-  await sleep(150);
-  assert.equal(await wc.executeJavaScript(`window.__etradyApp.state.view === "inquiry"`), true);
-  const v032PartialIpcErr = await wc.executeJavaScript(`(() => {
-    const a = window.__etradyApp.state.currentInquiry.analysis;
-    return window.etrady.run("confirmInquiry", {
-      customer: { company: "Nordic Demo GmbH", email: "procurement@nordic.example" },
-      inquiry: a,
-      createQuote: true,
-    }).then(() => "UNEXPECTED_SUCCESS").catch(e => e.message);
-  })()`);
-  assert.match(v032PartialIpcErr, /ZX-500（US plug）/);
-
-  // Save inquiry archive ONLY (createQuote: false) MUST succeed and keep US plug with null qty
-  const inqCountBefore = store.data.inquiries.length;
-  await wc.executeJavaScript(`document.querySelector("#inquirySaveOnlyBtn").click()`);
-  await waitFor(wc, `window.__etradyApp.state.inquiries.length > ${inqCountBefore}`);
-  const savedPartialInq = store.data.inquiries[0];
-  assert.equal(savedPartialInq.items.length, 2);
-  assert.equal(savedPartialInq.items[1].spec || savedPartialInq.items[1].specification, "US plug");
-  assert.equal(savedPartialInq.items[1].quantity, null);
-
-  // User fills US plug = 60 -> convert to quote succeeds -> fill prices -> export ACTUAL PDF
-  await wc.executeJavaScript(`(() => {
-    const inp = document.querySelector('[data-inq-item-field="quantity"][data-idx="1"]');
-    inp.value = "60";
-    inp.dispatchEvent(new Event("input", { bubbles: true }));
-    document.querySelector("#inquiryConvertToQuoteBtn").click();
-  })()`);
-  await waitFor(wc, `window.__etradyApp.state.view === "order" && window.__etradyApp.state.currentDoc.items.length === 2 && window.__etradyApp.state.currentDoc.items[1].quantity === 60`);
-  const v032PartialPdfPath = path.join(ARTIFACT_DIR, "Etrady-v032-SameSku-PartialMissing-Resolved.pdf");
-  await wc.executeJavaScript(`(() => {
-    const d = window.__etradyApp.state.currentDoc;
-    d.items[0].unitPrice = 14; d.items[0].price = 14;
-    d.items[1].unitPrice = 16; d.items[1].price = 16;
-    window.__etradyApp.loadDocumentIntoEditor(d);
-  })()`);
-  await sleep(120);
-  const v032PartialPdfRes = await wc.executeJavaScript(`window.etrady.run("pdf", { ...window.__etradyApp.state.currentDoc, savePath: ${JSON.stringify(v032PartialPdfPath)} })`);
-  assert.ok(v032PartialPdfRes.bytes > 3000);
-  const v032PartialPdfInfo = await countPdfPagesAndText(fs.readFileSync(v032PartialPdfPath));
-  assert.match(v032PartialPdfInfo.text, /EU plug/);
-  assert.match(v032PartialPdfInfo.text, /US plug/);
-  assert.match(v032PartialPdfInfo.text, /2,360\.00/);
-
-  // v0.3.2-3: Multi-line "Model: AB-12 / Qty: 100 / Spec: red / Model: AB-12 / Spec: blue" -> no false spec conflict, fill 40 -> quote has both red & blue
-  await wc.executeJavaScript(`(() => {
-    window.__etradyApp.switchView("inquiry");
-    document.querySelector("#inquiryRawText").value = "Company: Nordic Demo GmbH\\nModel: AB-12\\nQuantity: 100 pcs\\nSpecification: red\\nModel: AB-12\\nSpecification: blue";
-    window.__etradyApp.state.currentInquiry.sources = [];
-    document.querySelector("#inquiryAnalyzeBtn").click();
-  })()`);
-  await waitFor(wc, `window.__etradyApp.state.currentInquiry?.analysis?.items?.length === 2 && window.__etradyApp.state.currentInquiry.analysis.items[1].specification === "blue"`);
-  const v032MultiLineUi = await wc.executeJavaScript(`(() => {
-    const a = window.__etradyApp.state.currentInquiry.analysis;
-    return {
-      specConflict: Boolean(a.fields?.specification?.unresolvedConflict),
-      items: a.items.map(i => [i.sku, i.specification, i.quantity, Boolean(i.missingQuantity)]),
-    };
-  })()`);
-  assert.equal(v032MultiLineUi.specConflict, false, "Multi-line distinct specs must not trigger false field-level spec conflict");
-  assert.deepEqual(v032MultiLineUi.items, [
-    ["AB-12", "red", 100, false],
-    ["AB-12", "blue", null, true],
-  ]);
-  await wc.executeJavaScript(`(() => {
-    const inp = document.querySelector('[data-inq-item-field="quantity"][data-idx="1"]');
-    inp.value = "40";
-    inp.dispatchEvent(new Event("input", { bubbles: true }));
-    document.querySelector("#inquiryConvertToQuoteBtn").click();
-  })()`);
-  await waitFor(wc, `window.__etradyApp.state.view === "order" && window.__etradyApp.state.currentDoc.items.length === 2 && window.__etradyApp.state.currentDoc.items[1].specification === "blue" && window.__etradyApp.state.currentDoc.items[1].quantity === 40`);
 
   // B7. CSV Preview Panel UI verification (minimal CSV + conflict detection)
   await wc.executeJavaScript(`(async () => {
@@ -684,6 +391,20 @@ async function run({ app, win, store, model, wa, renderPdf, renderPackingPdf, ru
   pdfArtifacts["long-table-26rows"] = await countPdfPagesAndText(fs.readFileSync(longPdfPath));
   assert.ok(pdfArtifacts["long-table-26rows"].numPages >= 2);
 
+  // Verify Packing List stacked layout at 1280x800 (landscape preview strictly BELOW packing entry forms!)
+  await wc.executeJavaScript(`window.__etradyApp.switchView("packing")`);
+  await sleep(180);
+  const packingLayout = await wc.executeJavaScript(`(() => {
+    const editorRect = document.querySelector("#view-packing .editor-panel").getBoundingClientRect();
+    const previewRect = document.querySelector("#packingPreviewPanel").getBoundingClientRect();
+    return { editorBottom: editorRect.bottom, editorWidth: editorRect.width, previewTop: previewRect.top, previewWidth: previewRect.width };
+  })()`);
+  assert.ok(packingLayout.previewTop >= packingLayout.editorBottom - 2, `Packing preview (${packingLayout.previewTop}) must sit BELOW packing forms (${packingLayout.editorBottom})`);
+  assert.ok(packingLayout.previewWidth >= 900, `Packing preview must have full laptop width, got ${packingLayout.previewWidth}`);
+  await wc.executeJavaScript(`document.querySelector("#packingPreviewPanel").scrollIntoView({ behavior: "instant", block: "start" })`);
+  await sleep(140);
+  await captureWindowPng(win, "v040-packing-preview-below-1280.png");
+
   // Landscape Mixed-Carton Packing List PDF
   const packingPdfPath = path.join(ARTIFACT_DIR, "Etrady-v030-Mixed-Carton-PackingList.pdf");
   const demoPacking = store.data.packingLists[0];
@@ -695,8 +416,6 @@ async function run({ app, win, store, model, wa, renderPdf, renderPackingPdf, ru
   // Rasterize the ACTUAL exported .pdf binary files to PNGs via macOS PDFKit!
   const rasterizedActualPdfs = {
     mapleEurQuote: rasterizeActualPdfToPngs(maplePdfPath, "v030-actual-pdf-maple-eur", 1),
-    v032SameSkuTwoSpecsSameQty: rasterizeActualPdfToPngs(v032SameQtyPdfPath, "v032-actual-pdf-same-sku-same-qty", 1),
-    v032SameSkuPartialMissingResolved: rasterizeActualPdfToPngs(v032PartialPdfPath, "v032-actual-pdf-same-sku-partial", 1),
     tierQuote: rasterizeActualPdfToPngs(tierPdfPath, "v030-actual-pdf-tier", 1),
     zhCiEmerald: rasterizeActualPdfToPngs(zhCiPdfPath, "v030-actual-pdf-ci-zh", 1),
     longTable26: rasterizeActualPdfToPngs(longPdfPath, "v030-actual-pdf-long26", 3),
@@ -707,7 +426,7 @@ async function run({ app, win, store, model, wa, renderPdf, renderPackingPdf, ru
   // Also verifies v0.3.3 AI Settings UI (DeepSeek preset, live resolved endpoint preview, same-origin secret preservation, cross-origin guard)
   // and BOTH Ollama native (/api/chat) + OpenAI-compatible Base URL (/v1/ -> /v1/chat/completions) + HTTP 404 hint!
   await wc.executeJavaScript(`(() => {
-    window.__etradyApp.switchView("ai-settings");
+    window.__etradyApp.switchView("ai");
     const prov = document.querySelector("#aiProviderSelect");
     prov.value = "deepseek";
     prov.dispatchEvent(new Event("change", { bubbles: true }));
@@ -910,25 +629,16 @@ async function run({ app, win, store, model, wa, renderPdf, renderPackingPdf, ru
   console.log(
     JSON.stringify({
       ok: true,
-      version: "0.3.3",
+      version: "0.4.0",
       cleanWorkspaceZeroDemoPollution: true,
-      mapleZeroFabricationVerified: true,
-      sameSkuConflictBlockedAndResolved: true,
+      v040InquiryRemovedAndWtransorInSlotVerified: true,
+      v040StackedPreviewBelowFormsAt1280x800Verified: true,
       missingPricePdfGateVerified: true,
       zeroPriceSampleAndReloadVerified: true,
-      singleLineMultiProductChatVerified: true,
-      v031Case1MissingEf56BlockedAndResolved: true,
-      v031Case2PendingFlushBothOrdersVerified: true,
-      v031Case3PostSpecConflictBlockedAndResolved: true,
-      v032SameSkuTwoSpecsSameQtyPdfVerified: true,
-      v032SameSkuPartialMissingArchiveAndPdfVerified: true,
-      v032MultiLineTwoSpecsPartialMissingVerified: true,
       v033EndpointResolutionSecretPreservationAnd404HintVerified: true,
       csvPreviewVerified: true,
       actualPdfPages: {
         mapleEurQuote: maplePdfInfo.numPages,
-        v032SameSkuTwoSpecsSameQty: v032SameQtyPdfInfo.numPages,
-        v032SameSkuPartialMissingResolved: v032PartialPdfInfo.numPages,
         tierQuote: pdfArtifacts["quotation-tier"].numPages,
         zhCiEmerald: pdfArtifacts["ci-zh-emerald"].numPages,
         longTable26: pdfArtifacts["long-table-26rows"].numPages,

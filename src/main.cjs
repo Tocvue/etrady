@@ -3,7 +3,6 @@
 const path = require("node:path");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
-const { Worker } = require("node:worker_threads");
 const { app, BrowserWindow, Menu, ipcMain, dialog, safeStorage, shell } = require("electron");
 const { Store, atomicWrite } = require("./store.cjs");
 const { ModelConfig } = require("./model.cjs");
@@ -16,13 +15,10 @@ const {
   renderPackingDocument,
   renderPackingBodyMarkup,
 } = require("./document.cjs");
-const { labels } = require("./inquiry.cjs");
-const { perFileLimit, htmlContent } = require("./import.cjs");
-const { validateURL, request } = require("./network.cjs");
+const { validateURL } = require("./network.cjs");
 const { WhatsApp, lockLocal, mainFrame } = require("./whatsapp.cjs");
 
 const testMode = !app.isPackaged && process.argv.includes("--desktop-smoke");
-const openNetwork = new Set();
 let workspaceWindow, store, model, wa;
 app.setName("Etrady Public");
 if (testMode) app.setPath("userData", fs.mkdtempSync(path.join(app.getPath("temp"), "etrady-smoke-")));
@@ -71,118 +67,6 @@ async function renderPdf(order, type, { landscape = false, customHtml = "" } = {
 async function renderPackingPdf(packing, seller) {
   const html = renderPackingDocument(packing, seller || store?.data?.seller || {});
   return renderPdf(null, "pl", { landscape: true, customHtml: html });
-}
-
-function runFileParser(files) {
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(path.join(__dirname, "parse-worker.cjs"), {
-      workerData: files,
-      resourceLimits: { maxOldGenerationSizeMb: 256, maxYoungGenerationSizeMb: 48, stackSizeMb: 4 },
-    });
-    const timer = setTimeout(() => {
-      void worker.terminate();
-      reject(new Error("附件解析超时，请缩小文件后再试。"));
-    }, 30_000);
-    worker.once("message", result => {
-      clearTimeout(timer);
-      if (result.error) reject(new Error(result.error));
-      else resolve(result);
-      void worker.terminate();
-    });
-    worker.once("error", error => {
-      clearTimeout(timer);
-      reject(new Error("无法读取附件：" + error.message));
-    });
-    worker.once("exit", code => {
-      clearTimeout(timer);
-      if (code) reject(new Error("附件解析中断。"));
-    });
-  });
-}
-
-async function importFiles() {
-  const result = await dialog.showOpenDialog(workspaceWindow, {
-    title: "导入邮件或询盘附件",
-    properties: ["openFile", "multiSelections"],
-    filters: [{ name: "询盘资料", extensions: ["eml", "txt", "csv", "tsv", "pdf", "docx", "xlsx", "html", "htm"] }],
-  });
-  if (result.canceled) return [];
-  if (result.filePaths.length > 5) throw new Error("每次最多导入 5 个文件。");
-  const files = [];
-  let total = 0;
-  for (const file of result.filePaths) {
-    const stat = await fsp.stat(file);
-    total += stat.size;
-    if (!stat.isFile() || stat.size > perFileLimit || total > 35 * 1024 * 1024) {
-      throw new Error("单个文件上限 15 MB，每次合计上限 35 MB。");
-    }
-    const content = await fsp.readFile(file);
-    if (content.byteLength > perFileLimit) throw new Error("文件大于 15 MB。");
-    files.push({ name: path.basename(file), content });
-  }
-  const parsed = await runFileParser(files);
-  return (parsed.sources || []).map((s, idx) => ({
-    id: s.id || `file-${Date.now()}-${idx}`,
-    name: s.label || files[idx]?.name || "导入附件",
-    text: s.text || "",
-  }));
-}
-
-async function enrich(raw) {
-  const rawStr = domain.trim(raw, 1600);
-  // Offline demo helper ONLY for RFC 2606 .example fictional test domains
-  if (/\.example(?:\/|$)/i.test(rawStr)) {
-    const host = rawStr.replace(/^https?:\/\//i, "").split("/")[0];
-    const companyGuess = host.startsWith("harboursends")
-      ? "Harbour Sends Pty Ltd"
-      : host.startsWith("maple")
-        ? "Maple Sample Ltd"
-        : "";
-    return {
-      kind: "public",
-      title: `公开企业资料 (${host})`,
-      label: host,
-      url: /^https?:\/\//i.test(rawStr) ? rawStr : `https://${rawStr}`,
-      company: companyGuess,
-      text: companyGuess === "Harbour Sends Pty Ltd"
-        ? `Company: Harbour Sends Pty Ltd\nCountry: Australia\nAddress: Unit 6, 48 Pier Street, Sydney NSW 2000, Australia\nRegistration: AU-ACN-604921880-DEMO\nWebsite: https://${host}`
-        : `Website: https://${host}\n${companyGuess ? `Company: ${companyGuess}\n` : ""}Note: RFC 2606 fictional test domain.`,
-    };
-  }
-  let url = validateURL(rawStr);
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const response = await request(url.toString(), {
-      timeout: 12_000,
-      maxBytes: 1_500_000,
-      headers: {
-        "User-Agent": "EtradyPublic/0.3 (+user-requested company information)",
-        Accept: "text/html,text/plain",
-      },
-    });
-    if ([301, 302, 303, 307, 308].includes(response.status) && response.headers.location) {
-      const redirected = new URL(response.headers.location, url);
-      redirected.hash = "";
-      url = validateURL(redirected.toString());
-      continue;
-    }
-    if (response.status !== 200) throw new Error("公开网页返回 HTTP " + response.status + "。也可以在浏览器打开后粘贴摘录。");
-    const type = response.headers["content-type"] || "";
-    if (!/^text\/(?:html|plain)\b/i.test(type)) throw new Error("请使用公开 HTML 网页，PDF 可以通过附件导入。");
-    const html = type.includes("html") ? await htmlContent(response.text, true) : response.text;
-    if (!html.trim()) throw new Error("网页没有可提取的文字，可在浏览器复制公司信息。");
-    return { kind: "public", title: url.hostname, label: url.hostname, url: url.toString(), text: html.slice(0, 22_000) };
-  }
-  throw new Error("公开网页重定向次数过多。");
-}
-
-async function oneNetwork(label, task) {
-  if (openNetwork.has(label)) throw new Error("同一操作正在进行，请稍后。");
-  openNetwork.add(label);
-  try {
-    return await task();
-  } finally {
-    openNetwork.delete(label);
-  }
 }
 
 /**
@@ -836,159 +720,6 @@ function buildFrontendState() {
   };
 }
 
-/**
- * Format inquiry analysis strictly for UI:
- * - ZERO fabricated defaults (targetPrice, paymentTerms, unitPrice, name, quantity stay "" or null when absent)
- * - ZERO auto-selection of conflict candidates (conflicts stay draft[key] = "" with unresolvedConflict: true)
- * - ZERO silent SKU merging of conflicting quantities or distinct-spec multi-rows!
- */
-function formatAnalysisForUi(rawAnalysis) {
-  const methodToSourceType = {
-    original: "raw",
-    public: "public_web",
-    "model-quote": "model_grounded",
-    inference: "inferred",
-  };
-  const sourceTitleById = new Map((rawAnalysis.sources || []).map(s => [s.id, s.label || s.id]));
-
-  const draft = {
-    company: rawAnalysis.fields?.company || "",
-    contact: rawAnalysis.fields?.contact || "",
-    email: rawAnalysis.fields?.email || "",
-    phone: rawAnalysis.fields?.phone || "",
-    country: rawAnalysis.fields?.country || "",
-    website: rawAnalysis.fields?.website || "",
-    address: rawAnalysis.fields?.address || "",
-    registration: rawAnalysis.fields?.registration || "",
-    model: rawAnalysis.fields?.model || rawAnalysis.fields?.product || "",
-    specification: rawAnalysis.fields?.spec || "",
-    quantity: rawAnalysis.fields?.quantity || "",
-    targetPrice: rawAnalysis.fields?.targetPrice || "",
-    incoterm: rawAnalysis.fields?.incoterm || "",
-    leadTime: rawAnalysis.fields?.leadTime || "",
-    paymentTerms: rawAnalysis.fields?.payment || "",
-    destination: rawAnalysis.fields?.destination || "",
-  };
-
-  const fields = {};
-  const conflicts = [];
-  const fieldKeyAlias = {
-    specification: "spec",
-    paymentTerms: "payment",
-  };
-
-  for (const uiKey of [
-    "company",
-    "contact",
-    "email",
-    "phone",
-    "country",
-    "website",
-    "address",
-    "model",
-    "specification",
-    "quantity",
-    "targetPrice",
-    "incoterm",
-    "leadTime",
-    "paymentTerms",
-  ]) {
-    const domainKey = fieldKeyAlias[uiKey] || uiKey;
-    const grp = rawAnalysis.groups?.[domainKey] || { options: [], status: "missing", proposed: "" };
-    const topOpt = grp.options?.[0];
-    const candidates = (grp.options || []).map(opt => ({
-      value: opt.value,
-      sourceId: opt.sourceId || "",
-      source: sourceTitleById.get(opt.sourceId) || opt.sourceId,
-      quote: opt.quote,
-      sourceType: methodToSourceType[opt.method] || "raw",
-    }));
-
-    const isConflict = grp.status === "conflict" && candidates.length > 1;
-    if (isConflict) {
-      // NEVER auto-pick candidates[0]! Leave empty until user explicitly selects one.
-      draft[uiKey] = "";
-      conflicts.push({
-        field: uiKey,
-        label: labels[domainKey] || uiKey,
-        candidates,
-      });
-    }
-
-    fields[uiKey] = {
-      value: draft[uiKey],
-      status: grp.status,
-      unresolvedConflict: isConflict,
-      sourceType: topOpt ? methodToSourceType[topOpt.method] || "raw" : "",
-      sourceLabel: topOpt ? sourceTitleById.get(topOpt.sourceId) || topOpt.sourceId : "",
-      evidence: topOpt?.quote || "",
-      candidates,
-    };
-  }
-
-  // Preserve ALL items (distinct-spec same-SKU rows AND unresolved conflict items with quantity: null & quantityOptions)
-  const uiItems = (rawAnalysis.items || []).map(it => {
-    const sku = domain.trim(it.model || it.sku || "", 120);
-    const matchedProd = sku
-      ? (store.data.products || []).find(p => (p.sku || p.model || "").toLowerCase() === sku.toLowerCase())
-      : null;
-    const qtyVal = optNum(it.quantity);
-    let matchedPrice = null;
-    if (matchedProd) {
-      const rp = qtyVal != null ? domain.rangePriceFor(matchedProd, qtyVal) : null;
-      matchedPrice = optNum(rp?.price ?? matchedProd.usdReg ?? matchedProd.price);
-    }
-
-    return {
-      sku,
-      model: sku,
-      name: matchedProd?.name || "",
-      specification: it.spec || "",
-      quantity: it.conflict ? null : qtyVal,
-      unit: (it.unit || "pcs").toUpperCase(),
-      unitPrice: matchedPrice,
-      currency: matchedProd?.currency || "",
-      conflict: Boolean(it.conflict),
-      conflictType: it.conflictType || "",
-      missingQuantity: Boolean(it.missingQuantity || (!it.conflict && qtyVal == null)),
-      quantityOptions: Array.isArray(it.quantityOptions)
-        ? it.quantityOptions.map(opt => ({
-            ...opt,
-            sourceLabel: sourceTitleById.get(opt.sourceId) || opt.sourceId || "",
-          }))
-        : [],
-      sourceId: it.sourceId || "",
-      sourceLabel: sourceTitleById.get(it.sourceId) || it.sourceId || "",
-      modelQuote: it.modelQuote || "",
-      quantityQuote: it.quantityQuote || "",
-      specQuote: it.specQuote || "",
-      quote: it.quote || "",
-      sourceType: "raw",
-      catalogMatched: Boolean(matchedProd),
-    };
-  });
-
-  const missingFields = Object.entries(rawAnalysis.groups || {})
-    .filter(([k, g]) => g.status === "missing" && ["company", "email", "model", "quantity", "incoterm", "leadTime"].includes(k))
-    .map(([k]) => labels[k] || k);
-
-  return {
-    ...rawAnalysis,
-    draft,
-    fields,
-    conflicts,
-    items: uiItems,
-    manualReview: rawAnalysis.manualReview || [],
-    missingFields,
-    questions: rawAnalysis.questions || [],
-    duplicates: (rawAnalysis.duplicates || []).map(d => ({
-      ...d,
-      customer: store.data.customers.find(c => c.id === d.id) || d,
-    })),
-    replyDraft: rawAnalysis.reply || "",
-  };
-}
-
 async function pickAndIndexKb() {
   const result = await dialog.showOpenDialog(workspaceWindow, {
     title: "选择本地知识库文件夹",
@@ -1307,155 +1038,6 @@ function handlers() {
     },
 
     // Upgraded AI Inquiry Workbench
-    analyzeInquiry: async input => {
-      const rawSources = (Array.isArray(input?.sources) ? input.sources : []).map((s, idx) => ({
-        kind:
-          s.origin === "public_web" || s.type === "website" || s.kind === "public"
-            ? "public"
-            : s.type === "whatsapp" || s.kind === "whatsapp"
-              ? "whatsapp"
-              : s.type === "attachment" || s.kind === "attachment"
-                ? "attachment"
-                : "text",
-        label: s.title || s.label || `来源 #${idx + 1}`,
-        text: s.content || s.text || "",
-        url: s.url || input?.websiteUrl || "",
-      }));
-      if (!rawSources.length && input?.text) {
-        rawSources.push({ kind: "text", label: "粘贴询盘正文", text: input.text });
-      }
-      const prefs = model.status();
-      const useModel = input?.useModel === true || (prefs.mode !== "rules" && prefs.onlineConsent);
-      const rawAnalysis = await oneNetwork("model", () =>
-        model.analyze(rawSources, store.data, useModel, true)
-      );
-      return formatAnalysisForUi(rawAnalysis);
-    },
-    analyse: value =>
-      oneNetwork("model", () =>
-        model.analyze(value.sources, store.data, value.model === true, value.confirmed === true)
-      ),
-    confirmInquiry: input => {
-      const inq = input?.inquiry || {};
-      const draft = inq.draft || {};
-      const custInput = input?.customer || {};
-
-      // Block saving if any unresolved field conflict or item quantity conflict remains!
-      const unresolvedField = Object.entries(inq.fields || {}).find(
-        ([fieldKey, meta]) => meta?.unresolvedConflict && !String(draft[fieldKey] || "").trim()
-      );
-      if (unresolvedField) {
-        throw new Error(`字段「${unresolvedField[0]}」存在尚未人工确认的多来源冲突，请先选择采用项后再保存。`);
-      }
-      const unresolvedItem = (inq.items || []).find(it => it.conflict && (it.quantity == null || it.quantity === ""));
-      if (unresolvedItem) {
-        throw new Error(`商品「${unresolvedItem.sku || unresolvedItem.model}」存在未解决的数量冲突，请先选择采用数量或明确拆分为多行。`);
-      }
-      if (input?.createQuote) {
-        const missingQtyItems = (inq.items || []).filter(it => optNum(it.quantity) == null || !(optNum(it.quantity) > 0));
-        if (missingQtyItems.length) {
-          const names = missingQtyItems
-            .map(it => `${it.sku || it.model || "未命名商品"}${it.specification || it.spec ? `（${it.specification || it.spec}）` : ""}`)
-            .join("、");
-          throw new Error(`商品「${names}」缺少采购数量，请先人工补充数量后再转为报价单（可先点击「确认保存客户与询盘档案」暂存待跟进）。`);
-        }
-      }
-
-      const companyName = domain.trim(draft.company || custInput.company || "", 300);
-      if (!companyName) {
-        throw new Error("请先填写或确认客户公司名称后再保存。");
-      }
-
-      let customerId = input?.customerId || custInput.id || "";
-      if (customerId) {
-        const existingById = store.data.customers.find(c => c.id === customerId);
-        store.putEntity("customers", {
-          ...existingById,
-          ...custInput,
-          company: companyName,
-          id: customerId,
-          crm: {
-            ...(existingById?.crm || {}),
-            stage: custInput.stage || existingById?.crm?.stage || "quoted",
-            source: custInput.source || existingById?.crm?.source || "AI 询盘工作台",
-          },
-        });
-      } else {
-        const existing = store.data.customers.find(c => c.company.toLowerCase() === companyName.toLowerCase());
-        if (existing) {
-          customerId = existing.id;
-        } else {
-          const savedCust = store.putEntity("customers", {
-            ...custInput,
-            company: companyName,
-            crm: { stage: custInput.stage || "quoted", source: custInput.source || "AI 询盘工作台" },
-          });
-          customerId = savedCust.id;
-        }
-      }
-
-      const rawSources = (Array.isArray(inq.sources) && inq.sources.length
-        ? inq.sources
-        : [{ kind: "text", label: "AI 询盘工作台", text: JSON.stringify(draft) }]
-      ).map(s => ({
-        kind: s.kind || "text",
-        label: s.label || s.title || "询盘来源",
-        text: s.text || s.content || "Inquiry source",
-      }));
-
-      store.saveInquiry({
-        confirm: true,
-        customerMode: "existing",
-        customerId,
-        fields: {
-          company: companyName,
-          contact: domain.trim(draft.contact || custInput.contact || "", 200),
-          email: domain.trim(draft.email || custInput.email || "", 200),
-          phone: domain.trim(draft.phone || custInput.phone || "", 120),
-          country: domain.trim(draft.country || custInput.country || "", 120),
-          website: domain.trim(draft.website || custInput.website || "", 300),
-          address: domain.trim(draft.address || custInput.address || "", 500),
-          model: domain.trim(draft.model || "", 200),
-          spec: domain.trim(draft.specification || "", 1000),
-          quantity: domain.trim(String(draft.quantity || ""), 120),
-          targetPrice: domain.trim(draft.targetPrice || "", 120),
-          incoterm: domain.trim(draft.incoterm || "", 120),
-          leadTime: domain.trim(draft.leadTime || "", 200),
-          payment: domain.trim(draft.paymentTerms || "", 200),
-        },
-        items: (inq.items || []).map(it => ({
-          model: domain.trim(it.sku || it.model || "", 120),
-          spec: domain.trim(it.specification || it.spec || "", 500),
-          quantity: optNum(it.quantity),
-          unit: domain.trim(it.unit || "", 30) || "pcs",
-          unitPrice: optNum(it.unitPrice),
-          sourceId: domain.trim(it.sourceId || "", 20),
-          modelQuote: domain.trim(it.modelQuote || "", 450),
-          quantityQuote: domain.trim(it.quantityQuote || "", 450),
-          specQuote: domain.trim(it.specQuote || "", 450),
-          quote: domain.trim(it.quote || "", 450),
-        })),
-        sources: rawSources,
-        reply: inq.replyDraft || inq.reply || "",
-      });
-
-      return buildFrontendState();
-    },
-    inquiry: value => store.saveInquiry(value),
-    duplicates: fields => domain.findDuplicates(fields, store.data.customers),
-    importFiles: () => importFiles(),
-    import: () => importFiles(),
-    parseFiles: async ({ files }) => {
-      if (!Array.isArray(files) || !files.length || files.length > 5) throw new Error("每次最多解析 5 个文件。");
-      const normalized = files.map(f => ({
-        name: path.basename(String(f?.name || "attachment.txt")),
-        content: Buffer.from(f?.base64 || "", "base64"),
-      }));
-      return runFileParser(normalized);
-    },
-    enrichWebsite: ({ url }) => oneNetwork("public", () => enrich(url)),
-    enrich: ({ url }) => oneNetwork("public", () => enrich(url)),
-
     // Todos, Backup, Restore & Knowledge Base
     todos: input => {
       const list = Array.isArray(input) ? input : input?.todos || [];
@@ -1598,7 +1180,7 @@ async function createWorkspace() {
     minWidth: 1024,
     minHeight: 700,
     show: false,
-    title: "Etrady 外贸智能工作台 · v0.3.3",
+    title: "Etrady 外贸智能工作台 · v0.4.0",
     icon: path.join(__dirname, "../build/icon.png"),
     webPreferences: windowOptions("preload.cjs"),
   });
@@ -1627,8 +1209,8 @@ else {
       wa = new WhatsApp(model, async (source, intent) => {
         if (!workspaceWindow) await createWorkspace();
         workspaceWindow.webContents.send("etrady:source", {
-          mode: intent === "customer" ? "customer" : "inquiry",
-          intent,
+          mode: "customer",
+          intent: intent || "customer",
           source,
           text: source?.text || "",
           contact: source?.contact || source?.label || "WhatsApp Customer",
@@ -1656,7 +1238,6 @@ else {
           wa,
           renderPdf,
           renderPackingPdf,
-          runFileParser,
           seedFictionalDemoWorkspace,
         });
       }

@@ -142,13 +142,10 @@ $("#wa-buttons").addEventListener("click", event => {
   if (!btn) return;
   const op = btn.dataset.op;
   void task(btn, async () => {
-    if (op === "inquiry" || op === "customer") {
-      const promptText = op === "inquiry"
-        ? "确认将你在 WhatsApp 对话中选中的消息（若未划选则提取当前可见对话）送入 Etrady「AI 询盘工作台」分析？"
-        : "确认将你在 WhatsApp 对话中选中的消息送入 Etrady「客户资料库」草稿进行核对保存？";
-      if (!confirm(promptText)) return;
+    if (op === "customer") {
+      if (!confirm("确认将你在 WhatsApp 对话中选中的消息送入 Etrady「客户资料库」草稿进行核对保存？")) return;
       await run(op, { confirmed: true, fallbackToConversation: true });
-      notify(op === "inquiry" ? "已送入 Etrady 询盘工作台，请在主窗口核对保存。" : "已送入 Etrady 客户档案草稿，请在主窗口确认保存。");
+      notify("已送入 Etrady 客户档案草稿，请在主窗口确认保存。");
       return;
     }
     if (state.mode === "rules") {

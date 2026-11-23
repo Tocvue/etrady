@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self';" />
-  <title>Etrady 外贸智能工作台 · v0.3.3</title>
+  <title>Etrady 外贸智能工作台 · v0.4.0</title>
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
@@ -15,14 +15,14 @@
         <div class="brand-logo"><img src="./assets/etrady-logo.png" alt="Etrady" /></div>
         <div class="brand-text">
           <div class="brand-title">Etrady</div>
-          <div class="brand-subtitle">单机智能外贸工作台 · v0.3.3</div>
+          <div class="brand-subtitle">单机智能外贸工作台 · v0.4.0</div>
         </div>
       </div>
 
       <div class="sidebar-quick-actions">
         <button id="quickNewDocBtn" type="button" class="btn btn-primary btn-block">＋ 新建报价单</button>
         <div class="sidebar-quick-row">
-          <button id="quickInquiryBtn" type="button" class="btn btn-ghost btn-sm">✦ AI 询盘提取</button>
+          <button id="quickPackingBtn" type="button" class="btn btn-ghost btn-sm">📦 装箱录入</button>
           <button id="quickWhatsappBtn" type="button" class="btn btn-whatsapp btn-sm">💬 WTransor</button>
         </div>
       </div>
@@ -38,10 +38,10 @@
             <span class="nav-icon">📄</span>
             <span class="nav-label">外贸业务单据</span>
           </button>
-          <button type="button" class="nav-item" data-view="inquiry">
-            <span class="nav-icon">✦</span>
-            <span class="nav-label">AI 询盘工作台</span>
-            <span id="navInquiryBadge" class="nav-badge">0</span>
+          <button type="button" class="nav-item" data-view="wtransor">
+            <span class="nav-icon">💬</span>
+            <span class="nav-label">WTransor</span>
+            <span id="navWtransorBadge" class="nav-badge">离线</span>
           </button>
           <button type="button" class="nav-item" data-view="packing">
             <span class="nav-icon">📦</span>
@@ -131,7 +131,7 @@
               <button type="button" class="btn btn-outline btn-sm" data-quick-doc="pl">📦 装箱单 (PL)</button>
             </div>
             <div class="dash-action-group">
-              <button type="button" class="btn btn-secondary btn-sm" data-view-jump="inquiry">✦ AI 询盘提取</button>
+              <button type="button" class="btn btn-whatsapp btn-sm" data-view-jump="wtransor">💬 WTransor 翻译</button>
               <button type="button" class="btn btn-secondary btn-sm" data-view-jump="packing">📦 独立混装录入</button>
               <button type="button" class="btn btn-outline btn-sm" data-view-jump="customers">＋ 客户档案</button>
               <button type="button" class="btn btn-outline btn-sm" data-view-jump="products">＋ 产品 SKU</button>
@@ -165,12 +165,12 @@
                 <div id="statCustomersSub" class="stat-sub">0 家重点跟进客户</div>
               </div>
             </div>
-            <div class="stat-card" data-view-jump="inquiry">
-              <div class="stat-icon purple">✦</div>
+            <div class="stat-card" data-view-jump="products">
+              <div class="stat-icon purple">🏷️</div>
               <div class="stat-content">
-                <div class="stat-label">询盘记录 & 产品库</div>
+                <div class="stat-label">产品库 & SKU</div>
                 <div id="statTotalProducts" class="stat-value">0</div>
-                <div id="statProductsSub" class="stat-sub">0 条询盘草稿</div>
+                <div id="statProductsSub" class="stat-sub">0 个装箱方案</div>
               </div>
             </div>
           </div>
@@ -250,6 +250,7 @@
               <button id="orderLoadDemoBtn" type="button" class="btn btn-outline btn-sm">载入示例单据</button>
               <button id="orderLoadLongTableBtn" type="button" class="btn btn-outline btn-sm" title="生成 26 行商品明細以验证多页 PDF 自动分页">载入长表格分页样本</button>
               <button id="orderSyncToPackingBtn" type="button" class="btn btn-secondary btn-sm">⇄ 同步到独立装箱单</button>
+              <button id="orderJumpPreviewBtn" type="button" class="btn btn-outline btn-sm">👁 跳至下方预览</button>
               <button id="orderSaveBtn" type="button" class="btn btn-primary btn-sm">💾 保存单据</button>
               <button id="orderExportPdfBtn" type="button" class="btn btn-accent btn-sm">🖨 导出 PDF</button>
             </div>
@@ -474,16 +475,17 @@
               </div>
             </div>
 
-            <!-- Right Live Preview Panel (Restored Direct DOM .document-paper) -->
-            <div class="preview-panel">
+            <!-- Bottom Live Preview Panel (Full-width below all entry forms for laptop-friendly editing) -->
+            <div id="orderPreviewPanel" class="preview-panel">
               <div class="preview-toolbar">
                 <div class="preview-toolbar-left">
                   <span class="preview-status-dot"></span>
                   <span id="previewMetaLabel" class="preview-toolbar-title">实时仿真单据预览 (所见即所得 A4 排版)</span>
                 </div>
                 <div class="preview-toolbar-right">
+                  <button id="previewBackToTopBtn" type="button" class="btn btn-ghost btn-xs">⬆ 返回上方编辑</button>
                   <button id="previewZoomOutBtn" type="button" class="btn btn-ghost btn-xs">－</button>
-                  <span id="previewZoomValue" class="preview-zoom-label">72%</span>
+                  <span id="previewZoomValue" class="preview-zoom-label">90%</span>
                   <button id="previewZoomInBtn" type="button" class="btn btn-ghost btn-xs">＋</button>
                   <button id="previewExportPdfBtn" type="button" class="btn btn-accent btn-xs">导出 PDF</button>
                 </div>
@@ -495,131 +497,119 @@
           </div>
         </section>
 
-        <!-- 3. VIEW: UPGRADED AI INQUIRY WORKBENCH -->
-        <section id="view-inquiry" class="view-section">
-          <div class="card inquiry-header-card">
+        <!-- 3. VIEW: WTRANSOR WHATSAPP TRANSLATION WORKSPACE (Placed in former Inquiry slot) -->
+        <section id="view-wtransor" class="view-section">
+          <div class="card wtransor-hero-card">
             <div class="card-header">
               <div>
-                <h2 class="card-title">✦ AI 询盘工作台（多来源提取、冲突核对、公开资料补充与转报价）</h2>
-                <p class="card-subtitle">支持 WhatsApp 选中消息、粘贴邮件/聊天、导入附件 (.eml/.pdf/.docx/.xlsx/.csv/.html) 及按需读取客户公开网页；区分「原文 / 公开资料 / 模型引证 / AI 推断」四类来源。</p>
+                <h2 class="card-title">💬 WTransor 0.1.9 · WhatsApp 实时翻译工作区</h2>
+                <p class="card-subtitle">隔离会话运行 WhatsApp Web，支持自动收信气泡翻译、客户语种自动识别、发信草稿预览回填（绝不自动发送）与一键保存至客户档案。</p>
               </div>
               <div class="card-header-actions">
-                <button id="inquiryLoadSimpleDemoBtn" type="button" class="btn btn-outline btn-sm">载入单商品示例</button>
-                <button id="inquiryLoadMultiConflictDemoBtn" type="button" class="btn btn-secondary btn-sm">载入多商品+冲突演示样本</button>
-                <button id="inquiryImportFilesBtn" type="button" class="btn btn-outline btn-sm">📎 导入邮件/附件</button>
-                <button id="inquiryAnalyzeBtn" type="button" class="btn btn-primary btn-sm">⚡ 开始智能提取</button>
+                <button id="wtransorOpenAiSettingsBtn" type="button" class="btn btn-outline btn-sm" data-view-jump="ai">⚙ 模型与 API Key 设置</button>
+                <button id="wtransorLaunchBtn" type="button" class="btn btn-whatsapp btn-sm">💬 启动 / 聚焦 WTransor WhatsApp 窗口</button>
+              </div>
+            </div>
+            <div id="wtransorStatusStrip" class="wtransor-status-strip">
+              <div class="wtransor-status-item">
+                <span class="text-muted">当前模型模式</span>
+                <strong id="wtransorModeValue">本地规则（离线）</strong>
+              </div>
+              <div class="wtransor-status-item">
+                <span class="text-muted">模型与实际端点</span>
+                <strong id="wtransorEndpointValue">未配置在线/本地模型</strong>
+              </div>
+              <div class="wtransor-status-item">
+                <span class="text-muted">自动翻译开关</span>
+                <strong id="wtransorAutoValue">未开启</strong>
+              </div>
+              <div class="wtransor-status-item">
+                <span class="text-muted">WhatsApp 代理</span>
+                <strong id="wtransorProxyValue">跟随系统代理</strong>
               </div>
             </div>
           </div>
 
-          <div class="inquiry-workspace-grid">
-            <!-- Left Column: Multi-source Input & Attachments -->
-            <div class="inquiry-input-col">
-              <div class="card">
-                <div class="card-header">
-                  <h3 class="card-title">1. 询盘原文、聊天摘录与附件来源</h3>
-                  <span id="inquiryModeBadge" class="badge badge-blue">默认本地提取</span>
-                </div>
-
-                <div class="form-group">
-                  <label>粘贴客户 WhatsApp 消息 / 邮件正文 / 采购需求</label>
-                  <textarea id="inquiryRawText" rows="8" class="form-textarea" placeholder="粘贴客户发来的询盘内容，或从内置 WTransor 聊天窗口勾选消息点击「分析为询盘」自动带入..."></textarea>
-                </div>
-
-                <div class="form-group">
-                  <div class="label-row">
-                    <label>客户官网 / 公开企业页面（可选，用户触发时按需抓取补充）</label>
-                    <button id="inquiryFetchWebBtn" type="button" class="btn btn-outline btn-xs">🌐 补充公开企业资料</button>
-                  </div>
-                  <input id="inquiryWebsiteUrl" type="text" class="form-input" placeholder="https://harboursends.example 或留空自动从原文识别网址" />
-                </div>
-
-                <div class="form-group">
-                  <div class="label-row">
-                    <label>已导入附件与外部来源 (<span id="inquirySourceCount">0</span>)</label>
-                    <button id="inquiryClearSourcesBtn" type="button" class="btn btn-ghost btn-xs">清空来源</button>
-                  </div>
-                  <div id="inquirySourcesList" class="inquiry-sources-list"></div>
+          <div class="dashboard-two-col">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">1. WTransor 实时翻译与代理快捷控制</h3>
+                  <p class="card-subtitle">与「AI 与翻译设置」及 WhatsApp 窗口实时同步，修改后立即生效</p>
                 </div>
               </div>
-
-              <!-- Source Legend & Privacy Notice -->
-              <div class="card">
-                <div class="card-header">
-                  <h3 class="card-title">来源标签说明与数据边界</h3>
+              <form id="wtransorQuickForm" class="stack-form">
+                <div class="display-toggles-bar" style="padding-top:0">
+                  <label class="checkbox-pill">
+                    <input id="wtxQuickEnabledCheck" type="checkbox" />
+                    启用 WTransor 翻译总开关
+                  </label>
+                  <label class="checkbox-pill">
+                    <input id="wtxQuickAutoIncomingCheck" type="checkbox" checked />
+                    自动收信与历史消息气泡翻译
+                  </label>
+                  <label class="checkbox-pill">
+                    <input id="wtxQuickAutoOutgoingCheck" type="checkbox" checked />
+                    草稿回车拦截翻译预览（绝不自动发送）
+                  </label>
                 </div>
-                <div class="source-legend-grid">
-                  <div class="legend-item"><span class="src-badge src-raw">原文</span> 直接提取自客户消息、邮件或导入附件</div>
-                  <div class="legend-item"><span class="src-badge src-public">公开资料</span> 提取自客户提供的官网页面或企业公开信息</div>
-                  <div class="legend-item"><span class="src-badge src-model">模型引证</span> 在线/本地大模型结合原文给出的有据提取</div>
-                  <div class="legend-item"><span class="src-badge src-inferred">AI 推断</span> 根据型号/数量/上下文推断的建议值，需人工确认</div>
+                <div class="form-grid-2" style="margin-top: 10px;">
+                  <div class="form-group">
+                    <label>发信草稿目标语言</label>
+                    <select id="wtxQuickTargetSelect" class="form-select">
+                      <option value="auto">自动识别客户语种 (Auto Detect)</option>
+                      <option value="en">English (en)</option>
+                      <option value="es">Español (es)</option>
+                      <option value="fr">Français (fr)</option>
+                      <option value="de">Deutsch (de)</option>
+                      <option value="pt">Português (pt)</option>
+                      <option value="ru">Русский (ru)</option>
+                      <option value="ar">العربية (ar)</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label>WhatsApp 本机代理 (例如 http://127.0.0.1:7890)</label>
+                    <input id="wtxQuickProxyInput" type="text" class="form-input" placeholder="直连留空，或填 http:// / socks5:// 代理" />
+                  </div>
                 </div>
-              </div>
+                <div class="form-actions-row">
+                  <button type="submit" class="btn btn-primary btn-sm">💾 保存并同步到 WTransor</button>
+                  <button id="wtransorLaunchSecondaryBtn" type="button" class="btn btn-whatsapp btn-sm">💬 打开 WhatsApp 聊天窗口</button>
+                </div>
+              </form>
             </div>
 
-            <!-- Right Column: Extracted Fields, Multi-product Table, Conflicts, Deduplication & Convert to Quote -->
-            <div class="inquiry-result-col">
-              <!-- Customer Deduplication Banner -->
-              <div id="inquiryDedupeBox" class="dedupe-box hidden"></div>
-              <!-- Unpaired Multi-model Manual Review Warning Banner -->
-              <div id="inquiryManualReviewBox" class="validation-box has-error hidden"></div>
-
-              <!-- Field-by-field Extraction & Source Verification -->
-              <div class="card">
-                <div class="card-header">
-                  <div>
-                    <h3 class="card-title">2. 提取字段核对与来源标注（逐项勾选确认）</h3>
-                    <p class="card-subtitle">可手工修订任意字段；存在多来源冲突时点击候选值即可一键采用</p>
-                  </div>
-                  <div class="card-header-actions">
-                    <button id="inquiryCheckAllBtn" type="button" class="btn btn-outline btn-xs">☑ 全部确认</button>
-                  </div>
-                </div>
-                <div id="inquiryFieldsGrid" class="inquiry-fields-grid"></div>
-              </div>
-
-              <!-- Multi-Product Inquiry Items Table -->
-              <div class="card">
-                <div class="card-header">
-                  <div>
-                    <h3 class="card-title">3. 识别到的询盘商品明细（支持多型号匹配本机产品库）</h3>
-                    <p class="card-subtitle">自动关联产品库 SKU 与阶梯报价，转报价单时将携带全部商品行</p>
-                  </div>
-                  <button id="inquiryAddItemBtn" type="button" class="btn btn-outline btn-xs">＋ 添加商品行</button>
-                </div>
-                <div id="inquiryItemsTableWrap" class="table-responsive"></div>
-              </div>
-
-              <!-- Conflicts, Missing Fields & Reply Draft -->
-              <div class="card">
-                <div class="card-header">
-                  <h3 class="card-title">4. 冲突提示、待确认问题与建议回复草稿</h3>
-                </div>
-                <div class="inquiry-bottom-split">
-                  <div>
-                    <h4 class="sub-heading">缺失项与待向客户确认问题</h4>
-                    <div id="inquiryMissingList" class="chip-list"></div>
-                    <div id="inquiryQuestionsList" class="questions-list"></div>
-                  </div>
-                  <div>
-                    <div class="label-row">
-                      <h4 class="sub-heading">建议外贸回复草稿（可复制到 WTransor 草稿框）</h4>
-                      <button id="inquiryCopyReplyBtn" type="button" class="btn btn-outline btn-xs">复制回复</button>
-                    </div>
-                    <textarea id="inquiryReplyDraft" rows="5" class="form-textarea"></textarea>
-                  </div>
-                </div>
-
-                <div class="inquiry-confirm-footer">
-                  <button id="inquirySaveOnlyBtn" type="button" class="btn btn-secondary">💾 确认保存客户与询盘档案</button>
-                  <button id="inquiryConvertToQuoteBtn" type="button" class="btn btn-primary">🚀 确认保存并一键生成报价单草稿</button>
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">2. 快捷外贸消息 / 草稿翻译台</h3>
+                  <p class="card-subtitle">无需打开 WhatsApp 也可直接测试当前配置模型的翻译效果</p>
                 </div>
               </div>
+              <div class="form-group">
+                <label>输入待翻译的外贸沟通文本</label>
+                <textarea id="wtxSandboxInput" rows="4" class="form-textarea" placeholder="例如：您好，300 台产品交期约 18 个工作日，请确认是否需要欧规插头。"></textarea>
+              </div>
+              <div class="form-actions-row" style="padding-top:2px">
+                <select id="wtxSandboxTarget" class="form-select form-select-sm" style="width:auto;min-width:150px">
+                  <option value="en">译为英语 (EN)</option>
+                  <option value="zh-CN">译为简体中文 (ZH)</option>
+                  <option value="es">译为西班牙语 (ES)</option>
+                  <option value="fr">译为法语 (FR)</option>
+                  <option value="de">译为德语 (DE)</option>
+                  <option value="pt">译为葡萄牙语 (PT)</option>
+                  <option value="ru">译为俄语 (RU)</option>
+                  <option value="ar">译为阿拉伯语 (AR)</option>
+                </select>
+                <button id="wtxSandboxRunBtn" type="button" class="btn btn-primary btn-sm">⚡ 立即翻译</button>
+                <button id="wtxSandboxCopyBtn" type="button" class="btn btn-outline btn-sm">📋 复制译文</button>
+              </div>
+              <div id="wtxSandboxResult" class="validation-box hidden"></div>
             </div>
           </div>
         </section>
 
-        <!-- 4. VIEW: STANDALONE & MIXED-CARTON PACKING WORKSPACE (Restored Original Etrady view-packing) -->
+        <!-- 4. VIEW: STANDALONE & MIXED-CARTON PACKING WORKSPACE (Forms on Top, Preview Below) -->
         <section id="view-packing" class="view-section">
           <div class="doc-toolbar-card">
             <div>
@@ -630,6 +620,7 @@
               <button id="packingSyncFromOrderBtn" type="button" class="btn btn-secondary btn-sm">⇄ 从当前业务单据带入商品</button>
               <button id="packingAddRegularGroupBtn" type="button" class="btn btn-outline btn-sm">＋ 新增同规格箱组</button>
               <button id="packingAddMixedGroupBtn" type="button" class="btn btn-outline btn-sm">＋ 新增混装/拼箱组</button>
+              <button id="packingJumpPreviewBtn" type="button" class="btn btn-outline btn-sm">👁 跳至下方预览</button>
               <button id="packingSaveBtn" type="button" class="btn btn-primary btn-sm">💾 保存装箱方案</button>
               <button id="packingExportPdfBtn" type="button" class="btn btn-accent btn-sm">🖨 导出横向装箱单 PDF</button>
             </div>
@@ -686,14 +677,18 @@
               </div>
             </div>
 
-            <!-- Right Live Preview for Landscape Packing List -->
-            <div class="preview-panel">
+            <!-- Bottom Live Preview for Landscape Packing List -->
+            <div id="packingPreviewPanel" class="preview-panel">
               <div class="preview-toolbar">
                 <div class="preview-toolbar-left">
                   <span class="preview-status-dot"></span>
                   <span class="preview-toolbar-title">横向 A4 装箱单实时预览（含混装合并单元格 Rowspan）</span>
                 </div>
                 <div class="preview-toolbar-right">
+                  <button id="packingBackToTopBtn" type="button" class="btn btn-ghost btn-xs">⬆ 返回上方编辑</button>
+                  <button id="packingZoomOutBtn" type="button" class="btn btn-ghost btn-xs">－</button>
+                  <span id="packingZoomValue" class="preview-zoom-label">82%</span>
+                  <button id="packingZoomInBtn" type="button" class="btn btn-ghost btn-xs">＋</button>
                   <button id="packingPreviewExportBtn" type="button" class="btn btn-accent btn-xs">导出横向 PDF</button>
                 </div>
               </div>

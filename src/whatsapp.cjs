@@ -281,7 +281,7 @@ class WhatsApp {
       else this.notifyViewSettings();
       return this.configuration();
     }
-    if (!["selected", "draft", "inquiry", "customer"].includes(op)) throw new Error("未知的 WhatsApp 操作。");
+    if (!["selected", "draft", "customer"].includes(op)) throw new Error("未知的 WhatsApp 操作。");
     if (this.active) throw new Error("正在处理上一条请求。");
     this.active = true;
     const view = this.view;
@@ -293,7 +293,7 @@ class WhatsApp {
         return { translated: true, mode: "composer-preview" };
       }
       const captureId = id();
-      const transfer = op === "inquiry" || op === "customer";
+      const transfer = op === "customer";
       if (transfer && input.confirmed !== true) throw new Error("请先确认将所选消息转入 Etrady。");
       const mode = status.mode;
       if (!transfer && mode === "online" && input.confirmed !== true && !status.translationEnabled) {

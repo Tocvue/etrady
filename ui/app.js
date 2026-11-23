@@ -53,7 +53,6 @@
     bootstrap: null,
     customers: [],
     products: [],
-    inquiries: [],
     documents: [],
     packings: [],
     todos: [],
@@ -65,19 +64,12 @@
     languages: [],
     currentDoc: null,
     currentPacking: null,
-    currentInquiry: {
-      rawText: "",
-      websiteUrl: "",
-      sources: [],
-      analysis: null,
-      confirmedFields: {},
-      selectedCustomerId: "",
-    },
     pendingCsvImport: null,
     editingProductRanges: [],
     editingProductImage: "",
     batchBindDataUrl: "",
-    previewZoom: 72,
+    previewZoom: 90,
+    packingZoom: 82,
   };
 
   function $(id) {
@@ -172,9 +164,9 @@
   // === Navigation & View Management ===
   const VIEW_TITLES = {
     dashboard: ["工作台", "制单快捷入口、今日跟进待办与订单推进看板"],
-    order: ["外贸业务单据工作台", "支持 10 类外贸单据、20 套配色主题、8 语种、阶梯价与所见即所得 A4 预览"],
-    inquiry: ["AI 询盘工作台", "多来源提取、四类来源核对、多商品识别、冲突裁决与一键转报价单"],
-    packing: ["装箱数据录入与混装拼箱", "支持同规格多箱与多 SKU 混装拼箱，自动校验毛净重体积与单据一致性"],
+    order: ["外贸业务单据工作台", "上方全宽录入表单，下方全宽所见即所得 A4 预览（10 类单据、20 主题、8 语种）"],
+    wtransor: ["WTransor · WhatsApp 实时翻译工作区", "隔离会话收信气泡翻译、发信草稿回填预览与一键保存客户档案"],
+    packing: ["装箱数据录入与混装拼箱", "上方全宽箱组录入，下方全宽横向 A4 预览，自动校验毛净重体积与单据一致性"],
     customers: ["客户档案库与 CRM 跟进", "本机管理客户资料、跟进阶段、下次跟进提醒与互动时间轴"],
     products: ["产品库与多币种阶梯价", "维护 SKU 图片、批量绑图、CSV 预览导入、USD/RMB 三档价与数量区间价"],
     history: ["历史业务单据与装箱单", "检索本机全部历史单据，一键载入编辑、转换下游单据或导出 PDF"],
@@ -206,7 +198,6 @@
     state.bootstrap = data;
     state.customers = Array.isArray(data.customers) ? data.customers : [];
     state.products = Array.isArray(data.products) ? data.products : [];
-    state.inquiries = Array.isArray(data.inquiries) ? data.inquiries : [];
     state.documents = Array.isArray(data.documents) ? data.documents : [];
     state.packings = Array.isArray(data.packings) ? data.packings : [];
     state.todos = Array.isArray(data.todos) ? data.todos : [];
@@ -220,6 +211,7 @@
     updateSidebarBadges();
     renderDashboard();
     populateOrderSelectors();
+    renderWtransorView();
     renderCustomersView();
     renderProductsView();
     renderHistoryView();
@@ -229,7 +221,13 @@
   }
 
   function updateSidebarBadges() {
-    if ($("navInquiryBadge")) $("navInquiryBadge").textContent = String(state.inquiries.length);
+    if ($("navWtransorBadge")) {
+      $("navWtransorBadge").textContent = state.ai?.translationEnabled
+        ? "已开启"
+        : state.ai?.mode && state.ai.mode !== "rules"
+          ? "就绪"
+          : "离线";
+    }
     if ($("navCustomersBadge")) $("navCustomersBadge").textContent = String(state.customers.length);
     if ($("navProductsBadge")) $("navProductsBadge").textContent = String(state.products.length);
     if ($("navHistoryBadge")) $("navHistoryBadge").textContent = String(state.documents.length);
@@ -264,7 +262,7 @@
     const followUpCount = state.customers.filter(c => c.stage !== "won").length;
     if ($("statCustomersSub")) $("statCustomersSub").textContent = `${followUpCount} 家跟进中客户`;
     if ($("statTotalProducts")) $("statTotalProducts").textContent = String(state.products.length);
-    if ($("statProductsSub")) $("statProductsSub").textContent = `${state.inquiries.length} 条已归档询盘`;
+    if ($("statProductsSub")) $("statProductsSub").textContent = `${state.packings.length} 个独立装箱方案`;
 
     const recentWrap = $("dashboardRecentOrders");
     if (recentWrap) {
@@ -907,636 +905,36 @@
     }
   }
 
-  // === 3. Upgraded AI Inquiry Workbench (STRICT conflict & provenance handling, ZERO fabricated defaults) ===
-  const SIMPLE_DEMO_INQUIRY_TEXT = `From: Liam Carter <liam@harboursends.example>
-Company: Harbour Sends Pty Ltd
-Phone / WhatsApp: +61 2 8000 4921
-Country: Australia
-Website: https://harboursends.example
-Address: Unit 6, 48 Pier Street, Sydney NSW 2000, Australia
-
-Hi Alex,
-We are looking to order your Aurora Smart Desk Lamp for our Q3 retail promotion in Sydney:
-- Model: TV-210 x 300 PCS (Aluminum alloy body, Type-C PD 18W, SAA AU plug, custom laser logo)
-Target Price: USD 17.50 / PC
-Incoterm: FOB Shenzhen
-Lead Time: Within 20 working days
-Payment Terms: 30% T/T deposit, 70% before shipment.
-Please send us your formal quotation and confirm if AU SAA plug is available.`;
-
-  const MULTI_CONFLICT_DEMO_TEXT = `[WhatsApp 聊天摘录 · 2026-03-18 10:15]
-Liam Carter (Harbour Sends Pty Ltd):
-Hi Alex, please quote our 3 models for the Sydney showroom rollout:
-1) TV-210 | 300 PCS | Aurora Smart Desk Lamp, AU plug, 3000K-6000K dimming
-2) TV-360 | 150 PCS | Magnetic Foldable Travel Lamp, matte black gift box
-3) TV-520 | 80 PCS | RGB Studio Fill Light Bar, dual tripod kit
-Company: Harbour Sends Pty Ltd
-Contact: Liam Carter
-Email: liam@harboursends.example
-Phone: +61 2 8000 4921
-Country: Australia
-Website: https://harboursends.example
-Incoterm: FOB Shenzhen
-Target Price: USD 17.20
-Lead Time: 18 working days`;
-
-  const MULTI_CONFLICT_ATTACHMENT_SOURCE = {
-    id: "src-conflict-eml",
-    type: "attachment",
-    title: "采购部补充邮件 RFQ_HarbourSends_Rev2.eml",
-    origin: "raw",
-    content: `From: procurement@harboursends.example
-Subject: Updated RFQ - Harbour Sends Pty Ltd (Sydney Warehouse)
-Company: Harbour Sends Pty Ltd
-Contact: Liam Carter
-Email: procurement@harboursends.example
-Country: Australia
-Incoterm: CIF Sydney
-Payment Terms: 30% T/T deposit, 70% against B/L copy
-Items:
-- TV-210 | 500 PCS | Aurora Smart Desk Lamp, AU plug, 3000K-6000K dimming
-- TV-360 | 150 PCS | Magnetic Foldable Travel Lamp, matte black gift box
-- TV-520 | 80 PCS | RGB Studio Fill Light Bar, dual tripod kit`,
-  };
-
-  function renderInquirySourcesList() {
-    const wrap = $("inquirySourcesList");
-    const countEl = $("inquirySourceCount");
-    const sources = state.currentInquiry.sources || [];
-    if (countEl) countEl.textContent = String(sources.length);
-    if (!wrap) return;
-    if (!sources.length) {
-      wrap.innerHTML = `<div class="text-muted">尚未导入外部附件或网页资料（可直接粘贴客户消息、导入附件或从 WTransor 传入）</div>`;
-      return;
+  // === 3. WTransor 0.1.9 WhatsApp Translation Workspace ===
+  let lastSandboxTranslation = "";
+  function renderWtransorView() {
+    const ai = state.ai || {};
+    const modeLabel =
+      ai.mode === "online"
+        ? `在线模型 · ${ai.provider || "custom"}`
+        : ai.mode === "local"
+          ? `本机模型 · ${ai.provider || "ollama"}`
+          : "本地规则（完全离线）";
+    if ($("wtransorModeValue")) $("wtransorModeValue").textContent = modeLabel;
+    if ($("wtransorEndpointValue")) {
+      $("wtransorEndpointValue").textContent =
+        ai.mode === "rules"
+          ? "未启用外部模型（离线模式）"
+          : `${ai.model || "未填模型"} · ${ai.resolvedEndpoint || ai.endpoint || "未配置端点"}`;
     }
-    wrap.innerHTML = sources
-      .map((s, idx) => {
-        const badgeClass = s.origin === "public_web" ? "src-public" : "src-raw";
-        const badgeLabel = s.origin === "public_web" ? "公开资料" : "原文附件";
-        return `<div class="inquiry-source-item">
-          <div class="label-row">
-            <div><span class="src-badge ${badgeClass}">${badgeLabel}</span> <strong>${escapeHtml(s.title || s.name || `来源 #${idx + 1}`)}</strong></div>
-            <button type="button" class="btn btn-ghost btn-xs" data-remove-inq-src="${idx}">移除</button>
-          </div>
-          <div class="text-muted" style="max-height:54px;overflow:hidden;white-space:pre-line">${escapeHtml(
-            String(s.content || s.text || "").slice(0, 260)
-          )}</div>
-        </div>`;
-      })
-      .join("");
-    wrap.querySelectorAll("[data-remove-inq-src]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        state.currentInquiry.sources.splice(Number(btn.dataset.removeInqSrc), 1);
-        renderInquirySourcesList();
-      });
-    });
-  }
-
-  async function runInquiryExtraction() {
-    const rawText = $("inquiryRawText")?.value.trim() || "";
-    const websiteUrl = $("inquiryWebsiteUrl")?.value.trim() || "";
-    state.currentInquiry.rawText = rawText;
-    state.currentInquiry.websiteUrl = websiteUrl;
-
-    const allSources = [];
-    if (rawText) {
-      allSources.push({
-        id: "src-pasted-text",
-        type: "text",
-        title: "粘贴的询盘消息 / 邮件正文",
-        origin: "raw",
-        content: rawText,
-      });
+    if ($("wtransorAutoValue")) {
+      $("wtransorAutoValue").textContent = ai.translationEnabled
+        ? (ai.autoIncoming ? "已开启 · 自动收信 + 草稿预览" : "已开启 · 手动触发模式")
+        : (ai.canTranslate ? "已暂停（可在下方一键开启）" : "待配置模型或 API Key");
     }
-    allSources.push(...(state.currentInquiry.sources || []));
-
-    if (!allSources.length) {
-      showToast("请先输入询盘内容、导入附件或载入演示样本", true);
-      return;
+    if ($("wtransorProxyValue")) {
+      $("wtransorProxyValue").textContent = ai.proxy || "跟随系统代理";
     }
-
-    try {
-      const analysis = await window.etrady.run("analyzeInquiry", {
-        text: rawText,
-        websiteUrl,
-        sources: allSources,
-      });
-      state.currentInquiry.analysis = analysis;
-      const confirmed = {};
-      INQUIRY_FIELD_DEFS.forEach(({ key }) => {
-        const meta = analysis?.fields?.[key];
-        const val = analysis?.draft?.[key] ?? "";
-        if (String(val || "").trim() && !meta?.unresolvedConflict) confirmed[key] = true;
-      });
-      state.currentInquiry.confirmedFields = confirmed;
-      renderInquiryAnalysisResult();
-      showToast("询盘提取与多来源冲突核对完成");
-    } catch (err) {
-      showToast(`询盘提取失败：${err.message}`, true);
-    }
-  }
-
-  function getSourceBadgeHtml(originType) {
-    const map = {
-      raw: ["src-raw", "原文"],
-      whatsapp: ["src-raw", "原文 · WhatsApp"],
-      attachment: ["src-raw", "原文 · 附件"],
-      public_web: ["src-public", "公开资料"],
-      public: ["src-public", "公开资料"],
-      model_grounded: ["src-model", "模型引证"],
-      model: ["src-model", "模型引证"],
-      inferred: ["src-inferred", "AI 推断"],
-      ai_inferred: ["src-inferred", "AI 推断"],
-    };
-    const [cls, label] = map[originType] || ["src-raw", "原文"];
-    return `<span class="src-badge ${cls}">${label}</span>`;
-  }
-
-  function renderInquiryAnalysisResult() {
-    const analysis = state.currentInquiry.analysis;
-    if (!analysis) return;
-
-    const draft = analysis.draft || {};
-    const fieldsMeta = analysis.fields || {};
-    const conflictsMap = {};
-    (analysis.conflicts || []).forEach(c => {
-      conflictsMap[c.field] = c;
-    });
-
-    // Customer Deduplication Banner
-    const dedupeBox = $("inquiryDedupeBox");
-    if (dedupeBox) {
-      const dupes = analysis.duplicates || [];
-      if (dupes.length) {
-        const top = dupes[0];
-        state.currentInquiry.selectedCustomerId = top.customer?.id || top.id || "";
-        dedupeBox.classList.remove("hidden");
-        dedupeBox.innerHTML = `<div>
-          <strong>🔍 客户去重提醒：检测到本机客户库已有高度匹配档案「${escapeHtml(top.customer?.company || top.company || "")}」</strong>
-          <div>匹配原因：${escapeHtml((top.reasons || [top.reason || "公司名/邮箱一致"]).join("、"))} · 保存时将合并更新现有客户档案。</div>
-        </div>
-        <label class="checkbox-pill">
-          <input id="inquiryMergeExistingCustCheck" type="checkbox" checked />
-          合并更新已有客户 (${escapeHtml(top.customer?.company || top.company || "")})
-        </label>`;
-      } else {
-        state.currentInquiry.selectedCustomerId = "";
-        dedupeBox.classList.add("hidden");
-        dedupeBox.innerHTML = "";
-      }
-    }
-
-    // Unpaired multi-model manual review warning
-    const manualBox = $("inquiryManualReviewBox");
-    if (manualBox) {
-      const mr = analysis.manualReview || [];
-      if (mr.length) {
-        manualBox.classList.remove("hidden");
-        manualBox.innerHTML =
-          `<strong>⚠ 需人工核对的多商品原文（系统未擅自配对数量）：</strong><br/>` +
-          mr.map(m => `• ${escapeHtml(m.reason)} 原文：“${escapeHtml(m.quote)}”`).join("<br/>");
-      } else {
-        manualBox.classList.add("hidden");
-        manualBox.innerHTML = "";
-      }
-    }
-
-    // Field-by-field cards with 4-way source badge & explicit conflict candidate pickers
-    const grid = $("inquiryFieldsGrid");
-    if (grid) {
-      grid.innerHTML = INQUIRY_FIELD_DEFS.map(({ key, label }) => {
-        const val = draft[key] ?? "";
-        const fMeta = fieldsMeta[key] || {};
-        const origin = fMeta.sourceType || "";
-        const conflict = conflictsMap[key];
-        const isUnresolvedConflict = Boolean(fMeta.unresolvedConflict && !String(val).trim());
-        const isConfirmed = Boolean(state.currentInquiry.confirmedFields[key]);
-        const candidates = conflict?.candidates || fMeta.candidates || [];
-
-        return `<div class="inquiry-field-card${conflict ? " has-conflict" : ""}">
-          <div class="inquiry-field-head">
-            <label class="inquiry-field-title">
-              <input type="checkbox" data-inq-confirm="${escapeHtml(key)}" ${isConfirmed ? "checked" : ""} />
-              <span>${escapeHtml(label)}</span>
-            </label>
-            <div>
-              ${isUnresolvedConflict ? `<span class="src-badge src-conflict">⚡ 冲突待裁决</span>` : conflict ? `<span class="badge badge-green">✓ 冲突已裁决</span>` : ""}
-              ${val && origin ? getSourceBadgeHtml(origin) : !isUnresolvedConflict ? `<span class="badge badge-warn">待确认</span>` : ""}
-            </div>
-          </div>
-          <input type="text" class="form-input form-input-sm" data-inq-input="${escapeHtml(key)}" value="${escapeHtml(val)}" placeholder="${
-            isUnresolvedConflict ? "存在冲突：请点击下方候选值确认" : "未在原文中发现，可人工补充..."
-          }" />
-          ${
-            fMeta.sourceLabel || fMeta.evidence
-              ? `<div class="text-muted">来源依据：${escapeHtml(fMeta.sourceLabel || "")} ${
-                  fMeta.evidence ? `“${escapeHtml(String(fMeta.evidence).slice(0, 85))}”` : ""
-                }</div>`
-              : ""
-          }
-          ${
-            candidates.length > 1
-              ? `<div class="conflict-candidates">
-                  ${candidates
-                    .map(
-                      cand =>
-                        `<button type="button" class="conflict-choice-btn" data-conflict-field="${escapeHtml(
-                          key
-                        )}" data-conflict-val="${escapeHtml(cand.value ?? cand)}">采用：${escapeHtml(
-                          cand.value ?? cand
-                        )} (${escapeHtml(cand.source || "来源")})</button>`
-                    )
-                    .join("")}
-                </div>`
-              : ""
-          }
-        </div>`;
-      }).join("");
-
-      grid.querySelectorAll("[data-inq-confirm]").forEach(chk => {
-        chk.addEventListener("change", () => {
-          state.currentInquiry.confirmedFields[chk.dataset.inqConfirm] = chk.checked;
-        });
-      });
-
-      grid.querySelectorAll("[data-inq-input]").forEach(inp => {
-        inp.addEventListener("input", () => {
-          const k = inp.dataset.inqInput;
-          if (state.currentInquiry.analysis?.draft) {
-            state.currentInquiry.analysis.draft[k] = inp.value;
-          }
-          if (state.currentInquiry.analysis?.fields?.[k] && inp.value.trim()) {
-            state.currentInquiry.analysis.fields[k].unresolvedConflict = false;
-          }
-          state.currentInquiry.confirmedFields[k] = Boolean(inp.value.trim());
-        });
-      });
-
-      grid.querySelectorAll("[data-conflict-field]").forEach(btn => {
-        btn.addEventListener("click", () => {
-          const k = btn.dataset.conflictField;
-          const v = btn.dataset.conflictVal;
-          if (state.currentInquiry.analysis?.draft) {
-            state.currentInquiry.analysis.draft[k] = v;
-          }
-          if (state.currentInquiry.analysis?.fields?.[k]) {
-            state.currentInquiry.analysis.fields[k].unresolvedConflict = false;
-          }
-          state.currentInquiry.confirmedFields[k] = true;
-          // If quantity conflict resolved at top-level and there's a single conflicting item, sync it too
-          if (k === "quantity") {
-            const num = optNum(String(v).replaceAll(",", "").match(/\d+(?:\.\d+)?/)?.[0]);
-            const conflictItems = (state.currentInquiry.analysis?.items || []).filter(i => i.conflict);
-            if (num != null && conflictItems.length === 1) {
-              conflictItems[0].quantity = num;
-              conflictItems[0].conflict = false;
-            }
-          }
-          renderInquiryAnalysisResult();
-          showToast(`已采用字段「${k}」的值：${v}`);
-        });
-      });
-    }
-
-    renderInquiryItemsTable();
-
-    const missingWrap = $("inquiryMissingList");
-    if (missingWrap) {
-      const missing = analysis.missingFields || [];
-      missingWrap.innerHTML = missing.length
-        ? missing.map(m => `<span class="badge badge-warn">待补充：${escapeHtml(m)}</span>`).join("")
-        : `<span class="badge badge-green">✓ 核心询盘要素齐全</span>`;
-    }
-
-    const qWrap = $("inquiryQuestionsList");
-    if (qWrap) {
-      const qs = analysis.questions || analysis.pendingQuestions || [];
-      qWrap.innerHTML = qs.length
-        ? qs.map((q, i) => `<div>${i + 1}. ${escapeHtml(q)}</div>`).join("")
-        : `<div>暂无额外待确认问题。</div>`;
-    }
-
-    if ($("inquiryReplyDraft")) {
-      $("inquiryReplyDraft").value = analysis.replyDraft || "";
-    }
-  }
-
-  function renderInquiryItemsTable() {
-    const wrap = $("inquiryItemsTableWrap");
-    const analysis = state.currentInquiry.analysis;
-    if (!wrap || !analysis) return;
-
-    const items = Array.isArray(analysis.items) ? analysis.items : [];
-    if (!items.length) {
-      wrap.innerHTML = `<div class="empty-state">暂未提取到明确的商品明细行，可点击上方「＋ 添加商品行」手工录入。</div>`;
-      return;
-    }
-
-    wrap.innerHTML = `<table class="data-table">
-      <thead>
-        <tr>
-          <th>型号 / SKU</th>
-          <th>品名（产品库匹配）</th>
-          <th>规格要求</th>
-          <th>询盘数量 / 冲突裁决</th>
-          <th>单价（空表示待填）</th>
-          <th>来源与原文引证</th>
-          <th>操作</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${items
-          .map((it, idx) => {
-            const hasConflict = Boolean(it.conflict && it.quantity == null);
-            const hasMissingQty = !hasConflict && (it.quantity == null || it.quantity === "");
-            const qtyCell = hasConflict
-              ? `<div style="display:grid;gap:4px">
-                  <span class="src-badge src-conflict">⚡ 数量冲突待选择</span>
-                  <div class="conflict-candidates">
-                    ${(it.quantityOptions || [])
-                      .map(
-                        (opt, oIdx) =>
-                          `<button type="button" class="conflict-choice-btn" data-item-resolve="${idx}:${oIdx}">采用 ${escapeHtml(
-                            opt.quantity
-                          )} ${escapeHtml(opt.unit || "pcs")} (${escapeHtml(opt.sourceLabel || opt.sourceId || "来源")})</button>`
-                      )
-                      .join("")}
-                    <button type="button" class="conflict-choice-btn" style="color:#1d5bbf;border-color:#9bbcf0" data-item-split="${idx}">拆分为 ${(it.quantityOptions || []).length} 行</button>
-                  </div>
-                </div>`
-              : `<div style="display:grid;gap:3px">
-                  ${hasMissingQty ? `<span class="badge badge-warn">⚠ 数量缺失待补</span>` : ""}
-                  <input type="number" class="form-input form-input-sm" data-inq-item-field="quantity" data-idx="${idx}" value="${numInputVal(
-                  it.quantity
-                )}" placeholder="待人工补充数量" />
-                </div>`;
-
-            const quotesParts = [];
-            if (it.modelQuote) quotesParts.push(`型号引文: “${it.modelQuote}”`);
-            if (it.quantityQuote && it.quantityQuote !== it.modelQuote) quotesParts.push(`数量引文: “${it.quantityQuote}”`);
-            if (it.specQuote && it.specQuote !== it.modelQuote) quotesParts.push(`规格引文: “${it.specQuote}”`);
-            const quoteText = quotesParts.join(" | ") || (it.quote ? `“${it.quote}”` : "手工添加");
-
-            return `<tr${hasConflict ? ' style="background:#fff6f6"' : hasMissingQty ? ' style="background:#fffbeb"' : ""}>
-              <td><input type="text" class="form-input form-input-sm" data-inq-item-field="sku" data-idx="${idx}" value="${escapeHtml(
-              it.sku || it.model || ""
-            )}" placeholder="型号" /></td>
-              <td><input type="text" class="form-input form-input-sm" data-inq-item-field="name" data-idx="${idx}" value="${escapeHtml(
-              it.name || ""
-            )}" placeholder="${it.catalogMatched ? "" : "产品库无匹配，可留空或手填"}" /></td>
-              <td><input type="text" class="form-input form-input-sm" data-inq-item-field="specification" data-idx="${idx}" value="${escapeHtml(
-              it.specification || ""
-            )}" placeholder="无" /></td>
-              <td>${qtyCell}</td>
-              <td><input type="number" step="0.01" class="form-input form-input-sm" data-inq-item-field="unitPrice" data-idx="${idx}" value="${numInputVal(
-              it.unitPrice
-            )}" placeholder="待填单价" /></td>
-              <td style="max-width:220px;font-size:11px;color:#53657e">${getSourceBadgeHtml(it.sourceType || "raw")}<div style="margin-top:3px;word-break:break-word">${escapeHtml(
-              quoteText
-            )}</div></td>
-              <td><button type="button" class="btn btn-danger-outline btn-xs" data-inq-item-del="${idx}">删除</button></td>
-            </tr>`;
-          })
-          .join("")}
-      </tbody>
-    </table>`;
-
-    wrap.querySelectorAll("[data-inq-item-field]").forEach(inp => {
-      inp.addEventListener("input", () => {
-        const idx = Number(inp.dataset.idx);
-        const f = inp.dataset.inqItemField;
-        const row = analysis.items[idx];
-        if (!row) return;
-        row[f] = ["quantity", "unitPrice"].includes(f) ? optNum(inp.value) : inp.value;
-        if (f === "sku") row.model = inp.value;
-        if (f === "quantity") row.missingQuantity = !(row.quantity > 0);
-      });
-    });
-
-    wrap.querySelectorAll("[data-item-resolve]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        const [idx, oIdx] = btn.dataset.itemResolve.split(":").map(Number);
-        const row = analysis.items[idx];
-        const opt = row?.quantityOptions?.[oIdx];
-        if (!row || !opt) return;
-        row.quantity = opt.quantity;
-        row.unit = (opt.unit || row.unit || "PCS").toUpperCase();
-        row.quantityQuote = opt.quantityQuote || opt.quote || "";
-        row.modelQuote = opt.modelQuote || row.modelQuote || "";
-        row.quote = opt.quote || row.quote || "";
-        row.sourceId = opt.sourceId || row.sourceId || "";
-        row.conflict = false;
-        // Re-check catalog tier price if product exists in catalog
-        const matchedProd = state.products.find(
-          p => (p.sku || "").toLowerCase() === String(row.sku || "").toLowerCase()
-        );
-        if (matchedProd) {
-          row.unitPrice = computeItemUnitPrice(matchedProd, matchedProd.currency || "USD", "range");
-        }
-        // Sync top-level draft.quantity if all item conflicts are now resolved
-        const stillHasItemConflict = analysis.items.some(i => i.conflict);
-        if (!stillHasItemConflict) {
-          const summaryQty = analysis.items
-            .filter(i => i.quantity != null && i.quantity > 0)
-            .map(i => `${i.quantity} ${(i.unit || "pcs").toLowerCase()}`)
-            .join(", ");
-          analysis.draft.quantity = summaryQty;
-          if (analysis.fields?.quantity) {
-            analysis.fields.quantity.value = summaryQty;
-            analysis.fields.quantity.unresolvedConflict = false;
-          }
-          state.currentInquiry.confirmedFields.quantity = Boolean(summaryQty);
-        }
-        renderInquiryAnalysisResult();
-        const specSuffix = row.specification ? `（${row.specification}）` : "";
-        showToast(`已裁决型号「${row.sku}${specSuffix}」数量为 ${opt.quantity} ${opt.unit || "pcs"}`);
-      });
-    });
-
-    wrap.querySelectorAll("[data-item-split]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        const idx = Number(btn.dataset.itemSplit);
-        const row = analysis.items[idx];
-        if (!row || !Array.isArray(row.quantityOptions) || row.quantityOptions.length < 2) return;
-        const expanded = row.quantityOptions.map(opt => ({
-          ...row,
-          specification: opt.spec || row.specification || "",
-          spec: opt.spec || row.spec || "",
-          specQuote: opt.specQuote || row.specQuote || "",
-          quantity: opt.quantity,
-          unit: (opt.unit || row.unit || "PCS").toUpperCase(),
-          quantityQuote: opt.quantityQuote || opt.quote || "",
-          modelQuote: opt.modelQuote || row.modelQuote || "",
-          quote: opt.quote || "",
-          sourceId: opt.sourceId || row.sourceId || "",
-          conflict: false,
-          quantityOptions: [],
-        }));
-        analysis.items.splice(idx, 1, ...expanded);
-        const stillHasItemConflict = analysis.items.some(i => i.conflict);
-        if (!stillHasItemConflict) {
-          const summaryQty = analysis.items
-            .filter(i => i.quantity != null && i.quantity > 0)
-            .map(i => `${i.quantity} ${(i.unit || "pcs").toLowerCase()}`)
-            .join(", ");
-          analysis.draft.quantity = summaryQty;
-          if (analysis.fields?.quantity) {
-            analysis.fields.quantity.value = summaryQty;
-            analysis.fields.quantity.unresolvedConflict = false;
-          }
-          state.currentInquiry.confirmedFields.quantity = Boolean(summaryQty);
-        }
-        renderInquiryAnalysisResult();
-        showToast(`已将「${row.sku}」拆分为 ${expanded.length} 条独立商品行`);
-      });
-    });
-
-    wrap.querySelectorAll("[data-inq-item-del]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        analysis.items.splice(Number(btn.dataset.inqItemDel), 1);
-        renderInquiryItemsTable();
-      });
-    });
-  }
-
-  async function confirmAndSaveInquiry(convertToQuote = false) {
-    const analysis = state.currentInquiry.analysis;
-    if (!analysis) {
-      showToast("请先执行智能提取并核对字段", true);
-      return;
-    }
-    const draft = analysis.draft || {};
-
-    // Frontend guard: refuse saving if any unresolved conflict remains
-    const unresolvedFields = Object.entries(analysis.fields || {}).filter(
-      ([k, meta]) => meta?.unresolvedConflict && !String(draft[k] || "").trim()
-    );
-    if (unresolvedFields.length) {
-      showToast(`存在未裁决的冲突字段（${unresolvedFields.map(([k]) => k).join(", ")}），请先点击选择采用项！`, true);
-      return;
-    }
-    const unresolvedItems = (analysis.items || []).filter(it => it.conflict && it.quantity == null);
-    if (unresolvedItems.length) {
-      showToast(`商品 ${unresolvedItems.map(i => i.sku).join(", ")} 存在未裁决的数量冲突，请先选择采用数量或拆分行！`, true);
-      return;
-    }
-    if (convertToQuote) {
-      const missingQtyRows = (analysis.items || []).filter(it => optNum(it.quantity) == null || !(optNum(it.quantity) > 0));
-      if (missingQtyRows.length) {
-        const label = missingQtyRows
-          .map(i => `${i.sku || i.model || "未命名"}${i.specification ? `（${i.specification}）` : ""}`)
-          .join("、");
-        showToast(
-          `商品「${label}」缺少采购数量，请先人工补充数量后再转为报价单（可先仅保存询盘档案待跟进）！`,
-          true
-        );
-        return;
-      }
-    }
-    if (!String(draft.company || "").trim()) {
-      showToast("请先填写或确认客户公司名称！", true);
-      return;
-    }
-
-    const mergeExisting = $("inquiryMergeExistingCustCheck")
-      ? $("inquiryMergeExistingCustCheck").checked
-      : Boolean(state.currentInquiry.selectedCustomerId);
-
-    const payload = {
-      customerId: mergeExisting ? state.currentInquiry.selectedCustomerId : "",
-      customer: {
-        id: mergeExisting ? state.currentInquiry.selectedCustomerId : "",
-        company: draft.company.trim(),
-        contact: draft.contact || "",
-        email: draft.email || "",
-        phone: draft.phone || "",
-        country: draft.country || "",
-        website: draft.website || "",
-        address: draft.address || "",
-        incoterm: draft.incoterm || "",
-        stage: convertToQuote ? "quoted" : "new",
-        source: "AI 询盘工作台",
-      },
-      inquiry: {
-        ...analysis,
-        draft,
-        items: analysis.items || [],
-        confirmedFields: state.currentInquiry.confirmedFields,
-        replyDraft: $("inquiryReplyDraft")?.value || analysis.replyDraft || "",
-      },
-      createQuote: convertToQuote,
-    };
-
-    try {
-      const res = await window.etrady.run("confirmInquiry", payload);
-      applyStateFromBackend(res);
-      if (convertToQuote) {
-        const newDoc = createDefaultOrderDoc("quotation");
-        newDoc.buyer = {
-          company: payload.customer.company,
-          contact: payload.customer.contact,
-          country: payload.customer.country,
-          email: payload.customer.email,
-          phone: payload.customer.phone,
-          website: payload.customer.website,
-          address: payload.customer.address,
-        };
-        if (draft.incoterm) {
-          const m = draft.incoterm.match(/^(EXW|FCA|CPT|CIP|DAP|DPU|DDP|FAS|FOB|CFR|CIF)\b(?:\s+(.+))?/i);
-          if (m) {
-            newDoc.incoterm = m[1].toUpperCase();
-            if (m[2]) newDoc.portOfLoading = m[2].trim();
-          }
-        }
-        if (draft.leadTime) newDoc.leadTime = draft.leadTime;
-        if (draft.paymentTerms) newDoc.paymentTerms = draft.paymentTerms;
-
-        // Strictly carry real values or null — ZERO fabricated HS codes, weights, dimensions, or prices!
-        newDoc.items = (analysis.items || []).map(it => {
-          const matchedProd = state.products.find(
-            p => (p.sku || "").toLowerCase() === String(it.sku || it.model || "").toLowerCase()
-          );
-          if (matchedProd) {
-            const orderIt = productToOrderItem(matchedProd, optNum(it.quantity), newDoc.currency, newDoc.priceTier);
-            if (it.specification) orderIt.specification = it.specification;
-            if (optNum(it.unitPrice) != null) orderIt.unitPrice = optNum(it.unitPrice);
-            return orderIt;
-          }
-          return {
-            sku: it.sku || it.model || "",
-            name: it.name || "",
-            specification: it.specification || "",
-            hsCode: "",
-            origin: "",
-            unit: it.unit || "pcs",
-            moq: null,
-            quantity: optNum(it.quantity),
-            unitPrice: optNum(it.unitPrice),
-            unitsPerCarton: null,
-            grossWeightKg: null,
-            netWeightKg: null,
-            lengthCm: null,
-            widthCm: null,
-            heightCm: null,
-            image: "",
-            priceRanges: [],
-          };
-        });
-
-        loadDocumentIntoEditor(newDoc);
-        switchView("order");
-        const missingPriceCount = newDoc.items.filter(i => optNum(i.unitPrice) == null).length;
-        showToast(
-          missingPriceCount > 0
-            ? `已保存客户与询盘并生成报价草稿（含 ${newDoc.items.length} 行，其中 ${missingPriceCount} 行待填单价后才可导出正式 PDF）`
-            : `已保存客户与询盘，并生成含 ${newDoc.items.length} 款商品的报价单草稿`
-        );
-      } else {
-        showToast("已确认并保存客户档案与询盘记录");
-      }
-    } catch (err) {
-      showToast(`保存询盘失败：${err.message}`, true);
-    }
+    if ($("wtxQuickEnabledCheck")) $("wtxQuickEnabledCheck").checked = Boolean(ai.translationEnabled);
+    if ($("wtxQuickAutoIncomingCheck")) $("wtxQuickAutoIncomingCheck").checked = ai.autoIncoming !== false;
+    if ($("wtxQuickAutoOutgoingCheck")) $("wtxQuickAutoOutgoingCheck").checked = ai.autoOutgoing !== false;
+    if ($("wtxQuickTargetSelect")) $("wtxQuickTargetSelect").value = ai.target || "auto";
+    if ($("wtxQuickProxyInput")) $("wtxQuickProxyInput").value = ai.proxy || "";
   }
 
   // === 4. Standalone & Mixed-Carton Packing Workspace (ZERO fabricated defaults) ===
@@ -2539,10 +1937,12 @@ Items:
       loadDocumentIntoEditor(createDefaultOrderDoc("quotation"));
       switchView("order");
     });
-    $("quickInquiryBtn")?.addEventListener("click", () => switchView("inquiry"));
+    $("quickPackingBtn")?.addEventListener("click", () => switchView("packing"));
     $("quickWhatsappBtn")?.addEventListener("click", () => window.etrady.run("openWhatsapp"));
     $("topWhatsappBtn")?.addEventListener("click", () => window.etrady.run("openWhatsapp"));
     $("aiOpenWhatsappBtn")?.addEventListener("click", () => window.etrady.run("openWhatsapp"));
+    $("wtransorLaunchBtn")?.addEventListener("click", () => window.etrady.run("openWhatsapp"));
+    $("wtransorLaunchSecondaryBtn")?.addEventListener("click", () => window.etrady.run("openWhatsapp"));
 
     // Backup & Restore with Pre-Restore Confirmation & Automatic Safety Backup
     const handleExportBackup = async () => {
@@ -2771,108 +2171,81 @@ Items:
       state.previewZoom = Math.min(130, state.previewZoom + 10);
       applyZoom();
     });
-
-    // Inquiry Workbench Events
-    $("inquiryLoadSimpleDemoBtn")?.addEventListener("click", () => {
-      if ($("inquiryRawText")) $("inquiryRawText").value = SIMPLE_DEMO_INQUIRY_TEXT;
-      if ($("inquiryWebsiteUrl")) $("inquiryWebsiteUrl").value = "https://harboursends.example";
-      state.currentInquiry.sources = [];
-      renderInquirySourcesList();
-      runInquiryExtraction();
+    $("orderJumpPreviewBtn")?.addEventListener("click", () => {
+      $("orderPreviewPanel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    $("previewBackToTopBtn")?.addEventListener("click", () => {
+      $("view-order")?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
 
-    $("inquiryLoadMultiConflictDemoBtn")?.addEventListener("click", () => {
-      if ($("inquiryRawText")) $("inquiryRawText").value = MULTI_CONFLICT_DEMO_TEXT;
-      if ($("inquiryWebsiteUrl")) $("inquiryWebsiteUrl").value = "https://harboursends.example";
-      state.currentInquiry.sources = [{ ...MULTI_CONFLICT_ATTACHMENT_SOURCE }];
-      renderInquirySourcesList();
-      runInquiryExtraction();
+    const applyPackingZoom = () => {
+      const paper = $("packingInlineDocumentPaper");
+      if (paper) paper.style.zoom = `${state.packingZoom / 100}`;
+      if ($("packingZoomValue")) $("packingZoomValue").textContent = `${state.packingZoom}%`;
+    };
+    $("packingZoomOutBtn")?.addEventListener("click", () => {
+      state.packingZoom = Math.max(50, state.packingZoom - 10);
+      applyPackingZoom();
+    });
+    $("packingZoomInBtn")?.addEventListener("click", () => {
+      state.packingZoom = Math.min(120, state.packingZoom + 10);
+      applyPackingZoom();
+    });
+    $("packingJumpPreviewBtn")?.addEventListener("click", () => {
+      $("packingPreviewPanel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    $("packingBackToTopBtn")?.addEventListener("click", () => {
+      $("view-packing")?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
 
-    $("inquiryImportFilesBtn")?.addEventListener("click", async () => {
+    // WTransor Workspace Events
+    $("wtransorQuickForm")?.addEventListener("submit", async e => {
+      e.preventDefault();
       try {
-        const res = await window.etrady.run("importFiles");
-        if (Array.isArray(res) && res.length) {
-          res.forEach(f => {
-            state.currentInquiry.sources.push({
-              id: f.id || `file-${Date.now()}`,
-              type: "attachment",
-              title: f.name || f.filePath || "导入附件",
-              origin: "raw",
-              content: f.text || f.content || "",
-            });
-          });
-          renderInquirySourcesList();
-          runInquiryExtraction();
+        applyStateFromBackend(
+          await window.etrady.run("ai", {
+            translationEnabled: Boolean($("wtxQuickEnabledCheck")?.checked),
+            autoIncoming: Boolean($("wtxQuickAutoIncomingCheck")?.checked),
+            autoOutgoing: Boolean($("wtxQuickAutoOutgoingCheck")?.checked),
+            target: $("wtxQuickTargetSelect")?.value || "auto",
+            proxy: $("wtxQuickProxyInput")?.value.trim() || "",
+          })
+        );
+        showToast("WTransor 实时翻译与代理设置已同步保存");
+      } catch (err) {
+        showToast(`保存 WTransor 设置失败：${err.message}`, true);
+      }
+    });
+
+    $("wtxSandboxRunBtn")?.addEventListener("click", async () => {
+      const box = $("wtxSandboxResult");
+      const text = $("wtxSandboxInput")?.value.trim() || "";
+      if (!text) return showToast("请先输入待翻译的文本", true);
+      try {
+        const target = $("wtxSandboxTarget")?.value || "en";
+        const res = await window.etrady.run("translate", { text, direction: "outgoing", target });
+        lastSandboxTranslation = res?.translation || res?.text || "";
+        if (box) {
+          box.classList.remove("hidden");
+          box.className = "validation-box is-ok";
+          box.innerHTML = `<strong>✓ 翻译结果 (${escapeHtml(res?.sourceLanguage || "AUTO")} → ${escapeHtml(target.toUpperCase())})：</strong><div style="margin-top:4px;white-space:pre-wrap">${escapeHtml(lastSandboxTranslation)}</div>`;
         }
       } catch (err) {
-        showToast(`导入附件失败：${err.message}`, true);
-      }
-    });
-
-    $("inquiryFetchWebBtn")?.addEventListener("click", async () => {
-      const url = $("inquiryWebsiteUrl")?.value.trim();
-      if (!url) return showToast("请先输入客户官网或公开企业页面 URL", true);
-      try {
-        const res = await window.etrady.run("enrichWebsite", { url });
-        if (res) {
-          state.currentInquiry.sources.push({
-            id: `web-${Date.now()}`,
-            type: "website",
-            title: res.title || `公开网页 (${url})`,
-            origin: "public_web",
-            content: res.text || "",
-          });
-          renderInquirySourcesList();
-          runInquiryExtraction();
+        if (box) {
+          box.classList.remove("hidden");
+          box.className = "validation-box has-error";
+          box.textContent = `翻译失败：${err.message}`;
         }
-      } catch (err) {
-        showToast(`抓取公开网页失败：${err.message}`, true);
       }
     });
 
-    $("inquiryClearSourcesBtn")?.addEventListener("click", () => {
-      state.currentInquiry.sources = [];
-      renderInquirySourcesList();
-    });
-
-    $("inquiryAnalyzeBtn")?.addEventListener("click", () => runInquiryExtraction());
-
-    $("inquiryCheckAllBtn")?.addEventListener("click", () => {
-      INQUIRY_FIELD_DEFS.forEach(({ key }) => {
-        if (!state.currentInquiry.analysis?.fields?.[key]?.unresolvedConflict) {
-          state.currentInquiry.confirmedFields[key] = true;
-        }
-      });
-      renderInquiryAnalysisResult();
-    });
-
-    $("inquiryAddItemBtn")?.addEventListener("click", () => {
-      if (!state.currentInquiry.analysis) state.currentInquiry.analysis = { draft: {}, items: [] };
-      state.currentInquiry.analysis.items.push({
-        sku: "",
-        model: "",
-        name: "",
-        specification: "",
-        quantity: null,
-        unit: "PCS",
-        unitPrice: null,
-        sourceType: "raw",
-        conflict: false,
-      });
-      renderInquiryItemsTable();
-    });
-
-    $("inquiryCopyReplyBtn")?.addEventListener("click", async () => {
-      const text = $("inquiryReplyDraft")?.value || "";
-      if (text && navigator.clipboard) {
-        await navigator.clipboard.writeText(text);
-        showToast("已复制建议外贸回复草稿");
+    $("wtxSandboxCopyBtn")?.addEventListener("click", async () => {
+      if (!lastSandboxTranslation) return showToast("暂无可复制的译文", true);
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(lastSandboxTranslation);
+        showToast("已复制译文到剪贴板");
       }
     });
-
-    $("inquirySaveOnlyBtn")?.addEventListener("click", () => confirmAndSaveInquiry(false));
-    $("inquiryConvertToQuoteBtn")?.addEventListener("click", () => confirmAndSaveInquiry(true));
 
     // Packing View Events
     $("packingSyncFromOrderBtn")?.addEventListener("click", () => {
@@ -3305,32 +2678,15 @@ Items:
     window.etrady?.onSource?.(payload => {
       if (!payload) return;
       const text = payload.text || (payload.messages || []).map(m => `${m.sender || "Customer"}: ${m.text}`).join("\n");
-      if (payload.mode === "customer") {
-        switchView("customers");
-        populateCustomerForm({
-          company: "",
-          contact: payload.contact || "",
-          phone: payload.phone || "",
-          source: "WTransor WhatsApp 聊天提取",
-          notes: text,
-        });
-        showToast("已从 WTransor 带入选中消息至客户档案草稿，请核对补充公司名后保存");
-      } else {
-        switchView("inquiry");
-        if ($("inquiryRawText")) $("inquiryRawText").value = text;
-        state.currentInquiry.sources = [
-          {
-            id: `wa-${Date.now()}`,
-            type: "whatsapp",
-            title: `WTransor 选中消息 (${(payload.messages || []).length || 1} 条)`,
-            origin: "raw",
-            content: text,
-          },
-        ];
-        renderInquirySourcesList();
-        runInquiryExtraction();
-        showToast("已从 WTransor 接收选中 WhatsApp 消息并完成询盘提取");
-      }
+      switchView("customers");
+      populateCustomerForm({
+        company: "",
+        contact: payload.contact || "",
+        phone: payload.phone || "",
+        source: "WTransor WhatsApp 聊天提取",
+        notes: text,
+      });
+      showToast("已从 WTransor 带入选中消息至客户档案草稿，请核对补充公司名后保存");
     });
   }
 
@@ -3355,7 +2711,6 @@ Items:
       if (state.products[0]) populateProductForm(state.products[0]);
       else populateProductForm({});
 
-      renderInquirySourcesList();
       await refreshOrderPreview();
       await refreshPackingPreview();
     } catch (err) {
@@ -3370,8 +2725,7 @@ Items:
     createDefaultOrderDoc,
     refreshOrderPreview,
     refreshPackingPreview,
-    runInquiryExtraction,
-    confirmAndSaveInquiry,
+    renderWtransorView,
     syncPackingFromOrder,
     renderCsvImportPreviewPanel,
     applyStateFromBackend,
