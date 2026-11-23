@@ -14,7 +14,7 @@ const {
 const esc = value => String(value ?? "").replace(/[&<>"']/g, x => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[x]);
 const num = v => Number(v || 0);
 const fixed = (v, n = 2) => num(v).toLocaleString("en-US", { minimumFractionDigits: n, maximumFractionDigits: n });
-const money = (v, c = "USD") => `${c || "USD"} ${fixed(v, 2)}`;
+const money = (v, c = "USD") => (v == null || v === "" || !Number.isFinite(Number(v))) ? "—" : `${c || "USD"} ${fixed(v, 2)}`;
 
 const DEFAULT_COMPANY_LOGO_SVG = "data:image/svg+xml;utf8," + encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 76" fill="none">
@@ -85,21 +85,21 @@ body { margin: 0; background: #fff; color: #24324b; font-family: Inter, Arial, "
 .doc-total-row { display: flex; justify-content: space-between; padding: 4px 0; color: #58687e; font-variant-numeric: tabular-nums; }
 .doc-total-row.total { border-top: 2px solid var(--doc); margin-top: 3px; padding-top: 7px; font-size: 12px; font-weight: 700; color: var(--doc); }
 .doc-reference { font-size: 8.2px; color: #65758b; text-align: right; margin-top: 3px; }
-.doc-sections { margin-top: 18px; display: grid; gap: 11px; }
+.doc-sections { margin-top: 14px; display: grid; gap: 9px; }
 .doc-section { break-inside: avoid; page-break-inside: avoid; }
 .doc-section h4 { font-size: 10px; color: var(--doc); margin: 0 0 5px; text-transform: uppercase; letter-spacing: .06em; }
 .doc-section p, .doc-section li { color: #536278; margin: 2px 0; font-size: 8.8px; line-height: 1.5; }
 .doc-section ol { padding-left: 16px; margin: 0; }
 .bank-box { background: #f6f8fb; border-left: 3px solid var(--doc); padding: 9px 11px; white-space: pre-line; color: #2f3f58; font-size: 9.5px; line-height: 1.68; break-inside: avoid; page-break-inside: avoid; }
-.doc-protection-notes { grid-column: 1 / -1; margin-top: 3px; padding: 10px 12px; border: 1px solid #d8e1ed; border-left: 4px solid var(--doc); background: #fbfcfe; border-radius: 6px; break-inside: avoid; page-break-inside: avoid; }
-.doc-protection-heading { font-size: 9.5px; font-weight: 800; letter-spacing: .08em; color: var(--doc); margin-bottom: 6px; }
-.doc-protection-block { padding: 5px 0; border-top: 1px dashed #dfe5ee; }
+.doc-protection-notes { grid-column: 1 / -1; margin-top: 3px; padding: 9px 11px; border: 1px solid #d8e1ed; border-left: 4px solid var(--doc); background: #fbfcfe; border-radius: 6px; break-inside: avoid; page-break-inside: avoid; }
+.doc-protection-heading { font-size: 9.5px; font-weight: 800; letter-spacing: .08em; color: var(--doc); margin-bottom: 5px; }
+.doc-protection-block { padding: 4px 0; border-top: 1px dashed #dfe5ee; }
 .doc-protection-block:first-of-type { border-top: 0; padding-top: 0; }
 .doc-protection-block b { display: block; font-size: 8.4px; color: #33445e; }
-.doc-protection-block p { margin: 2px 0 0; color: #5b6a7f; font-size: 8px; line-height: 1.5; }
-.doc-signatures { display: grid; grid-template-columns: 1fr 1fr; gap: 85px; margin-top: 32px; position: relative; break-inside: avoid; page-break-inside: avoid; }
+.doc-protection-block p { margin: 2px 0 0; color: #5b6a7f; font-size: 8px; line-height: 1.45; }
+.doc-signatures { display: grid; grid-template-columns: 1fr 1fr; gap: 85px; margin-top: 16px; padding-top: 28px; padding-bottom: 10px; position: relative; break-inside: avoid; page-break-inside: avoid; }
 .sign-line { border-top: 1px solid #8c99aa; padding-top: 5px; text-align: center; color: #637288; font-size: 8.5px; }
-.stamp { position: absolute; left: 16px; bottom: -14px; width: 58px; height: 58px; border: 2px solid #d65252; color: #cf4242; border-radius: 50%; display: grid; place-items: center; text-align: center; transform: rotate(-15deg); font-size: 7px; line-height: 1.1; font-weight: 700; background: rgba(255,255,255,.65); }
+.stamp { position: absolute; left: 16px; top: 2px; width: 56px; height: 56px; border: 2px solid #d65252; color: #cf4242; border-radius: 50%; display: grid; place-items: center; text-align: center; transform: rotate(-15deg); font-size: 7px; line-height: 1.1; font-weight: 700; background: rgba(255,255,255,.72); }
 .contract-body { line-height: 1.72; color: #4d5d74; font-size: 9px; }
 .contract-body h4 { color: var(--doc); margin: 13px 0 3px; font-size: 10px; }
 .customs-doc { font-family: Arial, "Microsoft YaHei", sans-serif; color: #000; }
@@ -226,8 +226,8 @@ function normalizeSeller(order) {
     notes: s.bankNotes || "",
   };
   return {
-    name: s.company || s.name || "Harborlight Industrial Demo Co., Ltd.",
-    company: s.company || s.name || "Harborlight Industrial Demo Co., Ltd.",
+    name: s.company || s.name || "",
+    company: s.company || s.name || "",
     zhName: s.zhName || s.company || s.name || "",
     address: s.address || "",
     contact: order?.salesperson || s.contact || "",
@@ -236,7 +236,7 @@ function normalizeSeller(order) {
     website: s.website || "",
     taxId: s.taxId || s.registration || "",
     exporterCode: s.exporterCode || "",
-    logo: s.logo || DEFAULT_COMPANY_LOGO_SVG,
+    logo: s.logo || "",
     stamp: s.stamp || "",
     bank,
   };
@@ -298,12 +298,12 @@ function renderOrderBodyMarkup(order, type = "quotation") {
   const showStamp = Boolean(order?.showStamp);
   const docNo = docNumberFor(order, canonicalType);
   const title = t[canonicalType] || t.quotation;
-  const fullTerm = [order?.incoterm, order?.namedPlace].filter(Boolean).join(" ") || "FCA Shenzhen, China, Incoterms® 2020";
-  const paymentTerm = order?.paymentTerm || order?.payment || "100% T/T in advance";
-  const leadTime = order?.leadTime || "15-21 working days";
+  const fullTerm = [order?.incoterm, order?.namedPlace].filter(Boolean).join(" ") || "—";
+  const paymentTerm = order?.paymentTerm || order?.payment || "—";
+  const leadTime = order?.leadTime || "—";
 
-  const logoHtml = seller.logo ? `<img class="doc-logo" src="${esc(seller.logo)}" alt="${esc(seller.company)}">` : "";
-  const headerHtml = `<header class="doc-header"><div class="doc-seller">${logoHtml}<div class="seller-block"><b>${esc(seller.company)}</b></div></div><div class="doc-title"><h1>${esc(title)}</h1><p>${esc(t.no)}: <b>${esc(docNo)}</b></p><p>${esc(t.date)}: ${esc(order?.date || "")}</p>${["quotation", "quotation-moq", "quotation-tier"].includes(canonicalType) && order?.validUntil ? `<p>${esc(t.valid)}: ${esc(order.validUntil)}</p>` : ""}${order?.reference ? `<p>REF: ${esc(order.reference)}</p>` : ""}</div></header>`;
+  const logoHtml = seller.logo ? `<img class="doc-logo" src="${esc(seller.logo)}" alt="${esc(seller.company || "Seller")}">` : "";
+  const headerHtml = `<header class="doc-header"><div class="doc-seller">${logoHtml}<div class="seller-block"><b>${esc(seller.company || "—")}</b></div></div><div class="doc-title"><h1>${esc(title)}</h1><p>${esc(t.no)}: <b>${esc(docNo)}</b></p><p>${esc(t.date)}: ${esc(order?.date || "")}</p>${["quotation", "quotation-moq", "quotation-tier"].includes(canonicalType) && order?.validUntil ? `<p>${esc(t.valid)}: ${esc(order.validUntil)}</p>` : ""}${order?.reference ? `<p>REF: ${esc(order.reference)}</p>` : ""}</div></header>`;
 
   const sellerLines = [
     seller.address,
@@ -321,11 +321,11 @@ function renderOrderBodyMarkup(order, type = "quotation") {
     buyer.taxId ? `VAT / Reg: ${buyer.taxId}` : "",
   ].filter(Boolean).join("\n");
 
-  const partiesHtml = `<div class="party-grid"><div class="party-card"><h4>${esc(t.seller)}</h4><strong>${esc(seller.company)}</strong><p>${esc(sellerLines)}</p></div><div class="party-card"><h4>${esc(t.buyer)}</h4><strong>${esc(buyer.company)}</strong><p>${esc(buyerLines)}</p></div></div>`;
+  const partiesHtml = `<div class="party-grid"><div class="party-card"><h4>${esc(t.seller)}</h4><strong>${esc(seller.company || "—")}</strong><p>${esc(sellerLines)}</p></div><div class="party-card"><h4>${esc(t.buyer)}</h4><strong>${esc(buyer.company)}</strong><p>${esc(buyerLines)}</p></div></div>`;
 
   const metaHtml = `<div class="doc-meta"><span>${esc(t.incoterm)}: <b>${esc(fullTerm)}</b></span><span>${esc(t.payment)}: <b>${esc(paymentTerm)}</b></span><span>${esc(t.lead)}: <b>${esc(leadTime)}</b></span><span>${esc(t.currency)}: <b>${esc(order?.currency || "USD")}</b></span>${order?.originPort ? `<span>FROM: <b>${esc(order.originPort)}</b></span>` : ""}${order?.destination ? `<span>TO: <b>${esc(order.destination)}</b></span>` : ""}</div>`;
 
-  const qtyText = x => fixed(x.quantity ?? 0, num(x.quantity) % 1 ? 2 : 0);
+  const qtyText = x => (x.quantity == null || x.quantity === "") ? "—" : fixed(x.quantity, num(x.quantity) % 1 ? 2 : 0);
   const photoCell = x => showImages ? `<td class="photo-cell">${x.image ? `<img class="doc-product-image" src="${esc(x.image)}" alt="">` : '<div class="doc-empty-image"></div>'}</td>` : "";
   const headers = (showPhoto = true) => `<thead><tr><th>#</th>${showImages && showPhoto ? '<th class="photo-cell">PHOTO</th>' : ""}<th>${esc(t.product)} / ${esc(t.description)}</th><th class="num">${esc(t.qty)}</th><th>${esc(t.unit)}</th><th class="num">${esc(t.unitPrice)}</th><th class="num">${esc(t.amount)}</th></tr></thead>`;
 
@@ -333,9 +333,10 @@ function renderOrderBodyMarkup(order, type = "quotation") {
     const hTiers = headerTiersFor({ ...order, _docType: canonicalType }, c.lines);
     const hN = hTiers.length;
     return c.lines.map((x, i) => {
+      const unitP = x.price ?? x.unitPrice;
       if (mode === "quotation-moq") {
-        const moqQty = x.moq || x.quantity || 1;
-        return `<tr><td>${i + 1}</td>${photoCell(x)}<td class="description">${docDescriptionHtml(x, order, { showHs, showMoq: true })}</td><td class="num">${fixed(moqQty, 0)}</td><td>${esc(x.unit || "pcs")}</td><td class="num">${money(x.price ?? x.unitPrice, order?.currency)}</td></tr>`;
+        const moqQty = x.moq ?? x.quantity;
+        return `<tr><td>${i + 1}</td>${photoCell(x)}<td class="description">${docDescriptionHtml(x, order, { showHs, showMoq: true })}</td><td class="num">${moqQty == null ? "—" : fixed(moqQty, 0)}</td><td>${esc(x.unit || "pcs")}</td><td class="num">${money(unitP, order?.currency)}</td></tr>`;
       }
       if (mode === "quotation-tier") {
         const rowTiers = (Array.isArray(x.priceTiers) && x.priceTiers.length ? x.priceTiers : Array.isArray(x.priceRanges) ? x.priceRanges : [])
@@ -346,25 +347,27 @@ function renderOrderBodyMarkup(order, type = "quotation") {
         }).join("");
         const priceCell = rowTiers.length && hN
           ? cells
-          : `<td class="tier-pc" colspan="${hN || 1}">${money(x.price ?? x.unitPrice, order?.currency)} / ${esc(x.unit || "pcs")}</td>`;
+          : `<td class="tier-pc" colspan="${hN || 1}">${unitP == null ? "—" : `${money(unitP, order?.currency)} / ${esc(x.unit || "pcs")}`}</td>`;
         return `<tr><td>${i + 1}</td>${photoCell(x)}<td class="description">${docDescriptionHtml(x, order, { showHs, showMoq })}</td>${priceCell}</tr>`;
       }
       if (mode === "packing") {
         return `<tr><td>${i + 1}</td><td class="description">${docDescriptionHtml(x, order, { showHs })}</td><td class="num">${qtyText(x)} ${esc(x.unit || "pcs")}</td><td class="num">${x.cartons != null ? fixed(x.cartons, 0) : "—"}</td><td class="num">${x.net != null ? fixed(x.net, 2) + " kg" : "—"}</td><td class="num">${x.gross != null ? fixed(x.gross, 2) + " kg" : "—"}</td><td class="num">${x.cbm != null ? fixed(x.cbm, 3) + " m³" : "—"}</td></tr>`;
       }
       if (mode === "ci") {
-        return `<tr><td>${i + 1}</td>${photoCell(x)}<td class="description">${docDescriptionHtml(x, order, { showMoq })}</td><td>${esc(x.hsCode || x.hs || "—")}</td><td>${esc(x.origin || "China")}</td><td class="num">${qtyText(x)}</td><td>${esc(x.unit || "pcs")}</td><td class="num">${money(x.price ?? x.unitPrice, order?.currency)}</td><td class="num">${money(x.total, order?.currency)}</td></tr>`;
+        return `<tr><td>${i + 1}</td>${photoCell(x)}<td class="description">${docDescriptionHtml(x, order, { showMoq })}</td><td>${esc(x.hsCode || x.hs || "—")}</td><td>${esc(x.origin || "—")}</td><td class="num">${qtyText(x)}</td><td>${esc(x.unit || "pcs")}</td><td class="num">${money(unitP, order?.currency)}</td><td class="num">${money(x.total, order?.currency)}</td></tr>`;
       }
-      return `<tr><td>${i + 1}</td>${photoCell(x)}<td class="description">${docDescriptionHtml(x, order, { showHs, showMoq })}</td><td class="num">${qtyText(x)}</td><td>${esc(x.unit || "pcs")}</td><td class="num">${money(x.price ?? x.unitPrice, order?.currency)}</td><td class="num">${money(x.total, order?.currency)}</td></tr>`;
+      return `<tr><td>${i + 1}</td>${photoCell(x)}<td class="description">${docDescriptionHtml(x, order, { showHs, showMoq })}</td><td class="num">${qtyText(x)}</td><td>${esc(x.unit || "pcs")}</td><td class="num">${money(unitP, order?.currency)}</td><td class="num">${money(x.total, order?.currency)}</td></tr>`;
     }).join("");
   };
 
-  const refHtml = order?.referenceCurrency && num(order?.exchangeRate) > 0
+  const refHtml = c.moneyComplete && order?.referenceCurrency && num(order?.exchangeRate) > 0
     ? `<div class="doc-reference">Reference total: ${money(c.total * num(order.exchangeRate), order.referenceCurrency)} · Rate ${fixed(order.exchangeRate, 4)}</div>`
     : "";
 
   const isZh = langKey === "zh";
-  const totalsHtml = `<div class="doc-totals"><div class="doc-total-row"><span>${isZh ? "商品小计" : "Products subtotal"}</span><span>${money(c.subtotal, order?.currency)}</span></div>${c.discount ? `<div class="doc-total-row"><span>${isZh ? "折扣" : "Discount"}</span><span>− ${money(c.discount, order?.currency)}</span></div>` : ""}${c.freight ? `<div class="doc-total-row"><span>${isZh ? "运费" : "Freight"}</span><span>${money(c.freight, order?.currency)}</span></div>` : ""}${c.insurance ? `<div class="doc-total-row"><span>${isZh ? "保险" : "Insurance"}</span><span>${money(c.insurance, order?.currency)}</span></div>` : ""}${c.other ? `<div class="doc-total-row"><span>${isZh ? "其他费用" : "Other charges"}</span><span>${money(c.other, order?.currency)}</span></div>` : ""}<div class="doc-total-row total"><span>${isZh ? "总金额" : "GRAND TOTAL"}</span><span>${money(c.total, order?.currency)}</span></div>${refHtml}</div>`;
+  const subtotalDisplay = c.moneyComplete ? money(c.subtotal, order?.currency) : "—";
+  const grandTotalDisplay = c.moneyComplete ? money(c.total, order?.currency) : "—";
+  const totalsHtml = `<div class="doc-totals"><div class="doc-total-row"><span>${isZh ? "商品小计" : "Products subtotal"}</span><span>${subtotalDisplay}</span></div>${c.discount ? `<div class="doc-total-row"><span>${isZh ? "折扣" : "Discount"}</span><span>− ${money(c.discount, order?.currency)}</span></div>` : ""}${c.freight ? `<div class="doc-total-row"><span>${isZh ? "运费" : "Freight"}</span><span>${money(c.freight, order?.currency)}</span></div>` : ""}${c.insurance ? `<div class="doc-total-row"><span>${isZh ? "保险" : "Insurance"}</span><span>${money(c.insurance, order?.currency)}</span></div>` : ""}${c.other ? `<div class="doc-total-row"><span>${isZh ? "其他费用" : "Other charges"}</span><span>${money(c.other, order?.currency)}</span></div>` : ""}<div class="doc-total-row total"><span>${isZh ? "总金额" : "GRAND TOTAL"}</span><span>${grandTotalDisplay}</span></div>${refHtml}</div>`;
 
   const bankLines = [
     seller.bank.beneficiary && `Beneficiary: ${seller.bank.beneficiary}`,
@@ -384,10 +387,10 @@ function renderOrderBodyMarkup(order, type = "quotation") {
       <div class="customs-head"><span class="customs-title">中华人民共和国出口货物报关单</span><span class="customs-order">单号：${esc(docNo)}</span></div>
       <div class="customs-meta">预录入编号：__________　海关编号：__________　页码/页数：1/1</div>
       <table class="customs-grid">
-        <tr><th>境内发货人</th><td colspan="2">${esc(seller.zhName || seller.company)}<br>(${esc(seller.taxId)})(${esc(seller.exporterCode)})</td><th>出境关别</th><td>${esc(order?.customsOffice || "深圳海关 (5317)")}</td><th>出口日期</th><td>${esc(order?.etd || order?.date)}</td><th>申报日期</th><td>${esc(order?.date)}</td></tr>
-        <tr><th>境外收货人</th><td colspan="2">${esc(buyer.company)} ${buyer.contact ? "· " + esc(buyer.contact) : ""}</td><th>运输方式</th><td>${esc(order?.transportMode || "水路运输")}</td><th>提运单号</th><td colspan="3">${esc(order?.billOfLading || "—")}</td></tr>
-        <tr><th>合同协议号</th><td>${esc(order?.contractNumber || docNo)}</td><th>贸易国（地区）</th><td>${esc(buyer.country || "—")}</td><th>指运港</th><td>${esc(order?.destination || "—")}</td><th>离境口岸</th><td colspan="2">${esc(order?.originPort || "Shenzhen")}</td></tr>
-        <tr><th>件数</th><td>${fixed(c.cartons ?? c.cartonsSum, 0)}</td><th>毛重（千克）</th><td>${fixed(c.gross ?? c.grossSum, 2)}</td><th>净重（千克）</th><td>${fixed(c.net ?? c.netSum, 2)}</td><th>成交方式</th><td colspan="2">${esc(incotermCode(fullTerm) || "FOB")}</td></tr>
+        <tr><th>境内发货人</th><td colspan="2">${esc(seller.zhName || seller.company || "—")}<br>(${esc(seller.taxId)})(${esc(seller.exporterCode)})</td><th>出境关别</th><td>${esc(order?.customsOffice || "—")}</td><th>出口日期</th><td>${esc(order?.etd || order?.date)}</td><th>申报日期</th><td>${esc(order?.date)}</td></tr>
+        <tr><th>境外收货人</th><td colspan="2">${esc(buyer.company)} ${buyer.contact ? "· " + esc(buyer.contact) : ""}</td><th>运输方式</th><td>${esc(order?.transportMode || "—")}</td><th>提运单号</th><td colspan="3">${esc(order?.billOfLading || "—")}</td></tr>
+        <tr><th>合同协议号</th><td>${esc(order?.contractNumber || docNo)}</td><th>贸易国（地区）</th><td>${esc(buyer.country || "—")}</td><th>指运港</th><td>${esc(order?.destination || "—")}</td><th>离境口岸</th><td colspan="2">${esc(order?.originPort || "—")}</td></tr>
+        <tr><th>件数</th><td>${c.cartons == null ? "—" : fixed(c.cartons, 0)}</td><th>毛重（千克）</th><td>${c.gross == null ? "—" : fixed(c.gross, 2)}</td><th>净重（千克）</th><td>${c.net == null ? "—" : fixed(c.net, 2)}</td><th>成交方式</th><td colspan="2">${esc(incotermCode(fullTerm) || "—")}</td></tr>
       </table>
       <table class="customs-grid">
         <tr><th>项号</th><th>商品编号</th><th>商品名称、规格型号</th><th>数量及单位</th><th>单价</th><th>总价</th><th>币制</th><th>原产国</th><th>最终目的国</th><th>征免</th></tr>

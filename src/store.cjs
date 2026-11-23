@@ -65,7 +65,7 @@ class Store {
         schema: 1,
         seller: {},
         letterheads: [],
-        profile: { name: "Alex Chen", nameEn: "Alex Chen", nameZh: "陈明 (Demo)", title: "Export Manager", email: "export-demo@harborlight.example", phone: "+86 574 5550 0199", website: "https://harborlight.example" },
+        profile: { name: "", nameEn: "", nameZh: "", title: "", email: "", phone: "", website: "" },
         customers: [],
         products: [],
         inquiries: [],
@@ -94,14 +94,14 @@ class Store {
       ...domain.pickText(normalizedInput, domain.sellerFields),
       ...domain.contact(normalizedInput),
       name: companyName,
-      logo: typeof input?.logo === "string" && input.logo.length <= 2_500_000 ? input.logo.trim() : (this.data.seller?.logo || DEFAULT_COMPANY_LOGO_SVG),
+      logo: typeof input?.logo === "string" && input.logo.length <= 2_500_000 ? input.logo.trim() : (this.data.seller?.logo || ""),
       stamp: typeof input?.stamp === "string" && input.stamp.length <= 2_500_000 ? input.stamp.trim() : (this.data.seller?.stamp || ""),
       defaults: {
-        payment: domain.trim(input?.defaultPayment ?? input?.defaults?.payment ?? this.data.seller?.defaults?.payment ?? "30% T/T deposit, 70% before shipment", 500),
-        lead: domain.trim(input?.defaultLeadTime ?? input?.defaults?.lead ?? this.data.seller?.defaults?.lead ?? "Within 15-21 working days upon receipt of deposit.", 500),
-        packing: domain.trim(input?.defaultPacking ?? input?.defaults?.packing ?? this.data.seller?.defaults?.packing ?? "Export standard carton packing.", 500),
-        incoterm: domain.fullIncoterm(input?.defaultIncoterm ?? input?.defaults?.incoterm ?? this.data.seller?.defaults?.incoterm ?? "FCA Shenzhen, China, Incoterms® 2020"),
-        notes: domain.trim(input?.defaultNotes ?? input?.defaults?.notes ?? this.data.seller?.defaults?.notes ?? "All prices are subject to the seller's written confirmation.", 2000),
+        payment: domain.trim(input?.defaultPayment ?? input?.defaults?.payment ?? this.data.seller?.defaults?.payment ?? "", 500),
+        lead: domain.trim(input?.defaultLeadTime ?? input?.defaults?.lead ?? this.data.seller?.defaults?.lead ?? "", 500),
+        packing: domain.trim(input?.defaultPacking ?? input?.defaults?.packing ?? this.data.seller?.defaults?.packing ?? "", 500),
+        incoterm: domain.trim(input?.defaultIncoterm ?? input?.defaults?.incoterm ?? this.data.seller?.defaults?.incoterm ?? "", 300),
+        notes: domain.trim(input?.defaultNotes ?? input?.defaults?.notes ?? this.data.seller?.defaults?.notes ?? "", 2000),
       },
     };
     const rawCurrency = domain.trim(input?.currency || this.data.currency || "USD", 3).toUpperCase();
@@ -195,60 +195,180 @@ class Store {
     });
   }
 
-  importCsvProducts(csvText) {
+  previewCsvProducts(csvText) {
     const rows = parseCsv(csvText);
-    if (rows.length < 2) throw new Error("CSV 文件未包含产品数据行。");
+    if (rows.length < 2) {
+      return { ok: false, presentFields: [], toCreate: [], toUpdate: [], conflicts: [], errors: ["CSV 文件未包含产品数据行。"], totalRows: 0 };
+    }
     const headers = (rows.shift() || []).map(x => x.trim().toLowerCase());
+    const colMap = {
+      sku: ["code", "sku", "型号", "内部编码"],
+      model: ["model", "对外型号"],
+      name: ["name", "product", "产品名称", "品名"],
+      spec: ["spec", "specification", "规格", "规格说明"],
+      description: ["description", "english description", "外贸描述"],
+      fitting: ["fitting", "standard fitting", "标准配件"],
+      unit: ["unit", "单位"],
+      price: ["price", "unit price", "单价"],
+      currency: ["currency", "币种"],
+      usdBig: ["usd_big", "usdbig", "美金大客户价"],
+      usdReg: ["usd_reg", "usdreg", "美金常规价", "常规批发价"],
+      usdSample: ["usd_sample", "usdsample", "美金样品价"],
+      rmbBig: ["rmb_big", "rmbbig", "人民币大客户价"],
+      rmbReg: ["rmb_reg", "rmbreg", "人民币常规价"],
+      rmbSample: ["rmb_sample", "rmbsample", "人民币样品价"],
+      hs: ["hs code", "hs", "hscode", "hs编码"],
+      origin: ["origin", "原产国", "原产地"],
+      moq: ["moq", "起订量"],
+      netKg: ["net weight", "net", "netkg", "单件净重"],
+      grossKg: ["gross weight", "gross", "grosskg", "单件毛重"],
+      lengthCm: ["length", "length cm", "箱长"],
+      widthCm: ["width", "width cm", "箱宽"],
+      heightCm: ["height", "height cm", "箱高"],
+      unitsPerCarton: ["per carton", "carton qty", "unitspercarton", "每箱数量"],
+    };
+
+    const indexFor = field => headers.findIndex(h => (colMap[field] || []).includes(h));
+    const presentFields = Object.keys(colMap).filter(field => indexFor(field) >= 0);
+
+    const toCreate = [];
+    const toUpdate = [];
+    const errors = [];
+    const seenSkusInCsv = new Set();
+
+    rows.forEach((col, rowIdx) => {
+      const lineNo = rowIdx + 2;
+      const rawByField = {};
+      for (const field of presentFields) {
+        const idx = indexFor(field);
+        rawByField[field] = idx >= 0 ? (col[idx] ?? "").trim() : "";
+      }
+
+      const skuVal = domain.trim(rawByField.sku || rawByField.model || "", 120);
+      const modelVal = domain.trim(rawByField.model || rawByField.sku || "", 120);
+      const nameVal = domain.trim(rawByField.name || "", 240);
+
+      if (!skuVal && !modelVal && !nameVal) {
+        errors.push(`第 ${lineNo} 行：缺少 SKU/型号与产品名称。`);
+        return;
+      }
+
+      const skuKey = (skuVal || modelVal).toLowerCase();
+      if (skuKey) {
+        if (seenSkusInCsv.has(skuKey)) {
+          errors.push(`第 ${lineNo} 行：CSV 文件内存在重复 SKU「${skuVal || modelVal}」。`);
+          return;
+        }
+        seenSkusInCsv.add(skuKey);
+      }
+
+      // Build ONLY explicitly provided fields — never fabricate origin="China" or unitsPerCarton=1!
+      const provided = {};
+      if (skuVal) { provided.sku = skuVal; provided.code = skuVal; }
+      if (modelVal) provided.model = modelVal;
+      if (nameVal) provided.name = nameVal;
+      for (const field of presentFields) {
+        if (["sku", "model", "name"].includes(field)) continue;
+        const val = rawByField[field];
+        if (val !== "") {
+          provided[field] = val;
+          if (field === "hs") provided.hsCode = val;
+        }
+      }
+      if (provided.price === undefined && provided.usdReg !== undefined) {
+        provided.price = provided.usdReg;
+      }
+
+      const existing = skuKey
+        ? this.data.products.find(p => (p.sku || p.code || p.model || "").toLowerCase() === skuKey)
+        : null;
+
+      try {
+        if (existing) {
+          // Merge ONLY columns explicitly present and non-empty in CSV so absent columns NEVER overwrite existing fields
+          const mergedCandidate = { ...existing, ...provided };
+          const validated = domain.product(mergedCandidate);
+          toUpdate.push({
+            lineNo,
+            existingId: existing.id,
+            sku: validated.sku,
+            name: validated.name,
+            existingName: existing.name,
+            updatedFields: Object.keys(provided),
+            preservedMissingFields: ["origin", "hs", "spec", "unitsPerCarton", "netKg", "grossKg", "lengthCm", "widthCm", "heightCm"]
+              .filter(f => !presentFields.includes(f) && existing[f] !== "" && existing[f] != null),
+            record: validated,
+          });
+        } else {
+          const validated = domain.product({
+            sku: skuVal || modelVal,
+            code: skuVal || modelVal,
+            model: modelVal || skuVal,
+            name: nameVal || modelVal || skuVal,
+            ...provided,
+          });
+          toCreate.push({
+            lineNo,
+            sku: validated.sku,
+            name: validated.name,
+            record: validated,
+          });
+        }
+      } catch (err) {
+        errors.push(`第 ${lineNo} 行（${skuVal || nameVal || "未知"}）：${err.message}`);
+      }
+    });
+
+    if (!errors.length && !toCreate.length && !toUpdate.length) {
+      errors.push("未能在 CSV 中识别到含型号/SKU 和名称的产品行。");
+    }
+
+    return {
+      ok: errors.length === 0 && (toCreate.length + toUpdate.length > 0),
+      presentFields,
+      toCreate,
+      toUpdate,
+      conflicts: toUpdate,
+      errors,
+      totalRows: rows.length,
+    };
+  }
+
+  importCsvProducts(csvText, { conflictStrategy = "update" } = {}) {
+    const preview = this.previewCsvProducts(csvText);
+    if (preview.errors.length) {
+      throw new Error("CSV 导入校验失败（未写入任何数据）：\n" + preview.errors.join("\n"));
+    }
+    if (conflictStrategy === "abort" && preview.conflicts.length) {
+      throw new Error(`检测到 ${preview.conflicts.length} 条重复 SKU 冲突，已中止导入（未写入任何数据）。`);
+    }
     return this.change(next => {
       let imported = 0;
       let updated = 0;
-      for (const col of rows) {
-        const get = (...names) => {
-          const i = headers.findIndex(x => names.includes(x));
-          return i >= 0 ? col[i] || "" : "";
-        };
-        const sku = domain.trim(get("code", "sku", "model", "型号", "内部编码"), 120);
-        const model = domain.trim(get("model", "对外型号", "sku", "code", "型号"), 120) || sku;
-        const name = domain.trim(get("name", "product", "产品名称", "品名"), 240);
-        if (!sku && !model && !name) continue;
-        const rawProd = domain.product({
-          sku: sku || model,
-          code: sku || model,
-          model: model || sku,
-          name: name || model || sku,
-          spec: get("spec", "specification", "规格", "规格说明"),
-          description: get("description", "english description", "外贸描述"),
-          fitting: get("fitting", "standard fitting", "标准配件"),
-          unit: get("unit", "单位") || "pcs",
-          price: get("price", "unit price", "单价", "usd_reg", "常规批发价"),
-          currency: get("currency", "币种") || next.currency || "USD",
-          usdBig: get("usd_big", "usdbig", "美金大客户价"),
-          usdReg: get("usd_reg", "usdreg", "美金常规价"),
-          usdSample: get("usd_sample", "usdsample", "美金样品价"),
-          rmbBig: get("rmb_big", "rmbbig", "人民币大客户价"),
-          rmbReg: get("rmb_reg", "rmbreg", "人民币常规价"),
-          rmbSample: get("rmb_sample", "rmbsample", "人民币样品价"),
-          hs: get("hs code", "hs", "hscode", "hs编码"),
-          origin: get("origin", "原产国", "原产地") || "China",
-          moq: get("moq", "起订量"),
-          netKg: get("net weight", "net", "netkg", "单件净重"),
-          grossKg: get("gross weight", "gross", "grosskg", "单件毛重"),
-          lengthCm: get("length", "length cm", "箱长"),
-          widthCm: get("width", "width cm", "箱宽"),
-          heightCm: get("height", "height cm", "箱高"),
-          unitsPerCarton: get("per carton", "carton qty", "unitspercarton", "每箱数量") || 1,
-        });
-        const existingIdx = next.products.findIndex(p => (p.sku || p.code || "").toLowerCase() === rawProd.sku.toLowerCase());
-        if (existingIdx >= 0) {
-          next.products[existingIdx] = { ...next.products[existingIdx], ...rawProd, image: next.products[existingIdx].image || rawProd.image, id: next.products[existingIdx].id };
+      let skipped = 0;
+      for (const item of preview.toCreate) {
+        next.products.push({ ...item.record, id: domain.id() });
+        imported++;
+      }
+      for (const item of preview.toUpdate) {
+        if (conflictStrategy === "skip") {
+          skipped++;
+          continue;
+        }
+        const idx = next.products.findIndex(p => p.id === item.existingId);
+        if (idx >= 0) {
+          next.products[idx] = {
+            ...next.products[idx],
+            ...item.record,
+            image: next.products[idx].image || item.record.image || "",
+            priceRanges: next.products[idx].priceRanges?.length ? next.products[idx].priceRanges : item.record.priceRanges,
+            priceTiers: next.products[idx].priceTiers?.length ? next.products[idx].priceTiers : item.record.priceTiers,
+            id: next.products[idx].id,
+          };
           updated++;
-        } else {
-          next.products.push({ ...rawProd, id: domain.id() });
-          imported++;
         }
       }
-      if (!imported && !updated) throw new Error("未能在 CSV 中识别到含型号/SKU 和名称的产品行。");
-      return { imported, updated, total: next.products.length };
+      return { imported, updated, skipped, total: next.products.length, presentFields: preview.presentFields };
     });
   }
 
@@ -407,37 +527,83 @@ class Store {
     });
   }
 
-  exportBackup() {
+  exportBackup({ includeKb = true } = {}) {
     const safe = structuredClone(this.data);
     delete safe.secret;
+    if (!includeKb) {
+      safe.kb = { dir: "", files: [], indexedAt: 0 };
+    }
     return {
       ...safe,
       exportedAt: new Date().toISOString(),
       app: "Etrady Public",
-      version: "0.2.0",
+      version: "0.3.0",
+      manifest: {
+        includesKb: Boolean(includeKb),
+        excludedSensitive: [
+          "preferences.json (AI API keys stored via OS safeStorage)",
+          "persist:etrady-public-whatsapp (WhatsApp Web login cookies & session)",
+        ],
+        counts: {
+          letterheads: (safe.letterheads || []).length,
+          customers: (safe.customers || []).length,
+          products: (safe.products || []).length,
+          inquiries: (safe.inquiries || []).length,
+          documents: (safe.documents || []).length,
+          packingLists: (safe.packingLists || []).length,
+          todos: (safe.todos || []).length,
+          kbFiles: (safe.kb?.files || []).length,
+        },
+      },
     };
   }
 
-  restoreBackup(rawSnapshot) {
+  restoreBackup(rawSnapshot, { keepExistingBackup = true } = {}) {
     const snapshot = typeof rawSnapshot === "string" ? JSON.parse(rawSnapshot) : rawSnapshot;
     if (!snapshot || typeof snapshot !== "object" || !Array.isArray(snapshot.customers) || !Array.isArray(snapshot.products)) {
       throw new Error("备份文件格式无效：缺少客户或产品列表。");
     }
-    return this.change(next => {
+    let preRestoreBackupPath = "";
+    if (keepExistingBackup) {
+      const backupsDir = path.join(this.dir, "backups");
+      fs.mkdirSync(backupsDir, { recursive: true, mode: 0o700 });
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+      preRestoreBackupPath = path.join(backupsDir, `pre-restore-${stamp}.json`);
+      atomicWrite(preRestoreBackupPath, JSON.stringify(this.exportBackup({ includeKb: true }), null, 2));
+    }
+    const restored = this.change(next => {
       next.schema = 1;
       next.currency = /^[A-Z]{3}$/.test(String(snapshot.currency || "").toUpperCase()) ? String(snapshot.currency).toUpperCase() : "USD";
-      next.seller = snapshot.seller && typeof snapshot.seller === "object" ? snapshot.seller : (snapshot.company || next.seller || {});
-      next.letterheads = Array.isArray(snapshot.letterheads) && snapshot.letterheads.length ? snapshot.letterheads : (next.seller?.company ? [next.seller] : []);
-      next.profile = snapshot.profile && typeof snapshot.profile === "object" ? snapshot.profile : next.profile;
-      next.customers = snapshot.customers;
-      next.products = snapshot.products;
-      next.inquiries = Array.isArray(snapshot.inquiries) ? snapshot.inquiries : [];
-      next.documents = Array.isArray(snapshot.documents) ? snapshot.documents : (Array.isArray(snapshot.orders) ? snapshot.orders : []);
-      next.packingLists = Array.isArray(snapshot.packingLists) ? snapshot.packingLists : [];
-      next.todos = Array.isArray(snapshot.todos) ? snapshot.todos : [];
-      next.counters = snapshot.counters && typeof snapshot.counters === "object" ? snapshot.counters : {};
+      next.seller = snapshot.seller && typeof snapshot.seller === "object" ? structuredClone(snapshot.seller) : (snapshot.company ? structuredClone(snapshot.company) : {});
+      next.letterheads = Array.isArray(snapshot.letterheads) && snapshot.letterheads.length
+        ? structuredClone(snapshot.letterheads)
+        : (next.seller?.company ? [structuredClone(next.seller)] : []);
+      next.profile = snapshot.profile && typeof snapshot.profile === "object"
+        ? structuredClone(snapshot.profile)
+        : { name: "", nameEn: "", nameZh: "", title: "", email: "", phone: "", website: "" };
+      next.customers = structuredClone(snapshot.customers);
+      next.products = structuredClone(snapshot.products);
+      next.inquiries = Array.isArray(snapshot.inquiries) ? structuredClone(snapshot.inquiries) : [];
+      next.documents = Array.isArray(snapshot.documents)
+        ? structuredClone(snapshot.documents)
+        : (Array.isArray(snapshot.orders) ? structuredClone(snapshot.orders) : []);
+      next.packingLists = Array.isArray(snapshot.packingLists) ? structuredClone(snapshot.packingLists) : [];
+      next.todos = Array.isArray(snapshot.todos) ? structuredClone(snapshot.todos) : [];
+      next.kb = snapshot.kb && typeof snapshot.kb === "object"
+        ? {
+            dir: domain.trim(snapshot.kb.dir, 500),
+            files: Array.isArray(snapshot.kb.files) ? structuredClone(snapshot.kb.files) : [],
+            indexedAt: Number(snapshot.kb.indexedAt || 0),
+          }
+        : { dir: "", files: [], indexedAt: 0 };
+      next.counters = snapshot.counters && typeof snapshot.counters === "object" ? structuredClone(snapshot.counters) : {};
       return next;
     });
+    Object.defineProperty(restored, "_preRestoreBackupPath", {
+      value: preRestoreBackupPath,
+      enumerable: false,
+    });
+    return restored;
   }
 }
 

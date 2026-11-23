@@ -251,9 +251,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .doc-protection-block:first-of-type{border-top:0;padding-top:0}
 .doc-protection-block b{display:block;font-size:8.4px;color:#33445e}
 .doc-protection-block p{margin:2px 0 0;color:#5b6a7f;font-size:8px;line-height:1.5}
-.doc-signatures{display:grid;grid-template-columns:1fr 1fr;gap:85px;margin-top:32px;position:relative}
+.doc-signatures{display:grid;grid-template-columns:1fr 1fr;gap:85px;margin-top:16px;padding-top:28px;padding-bottom:10px;position:relative}
 .sign-line{border-top:1px solid #8c99aa;padding-top:5px;text-align:center;color:#637288;font-size:8.5px}
-.stamp{position:absolute;left:16px;bottom:-14px;width:58px;height:58px;border:2px solid #d65252;color:#cf4242;border-radius:50%;display:grid;place-items:center;text-align:center;transform:rotate(-15deg);font-size:7px;line-height:1.1;font-weight:700;background:rgba(255,255,255,.65)}
+.stamp{position:absolute;left:16px;top:2px;width:56px;height:56px;border:2px solid #d65252;color:#cf4242;border-radius:50%;display:grid;place-items:center;text-align:center;transform:rotate(-15deg);font-size:7px;line-height:1.1;font-weight:700;background:rgba(255,255,255,.72)}
 .contract-body{line-height:1.72;color:#4d5d74;font-size:9px}
 .contract-body h4{color:var(--doc);margin:13px 0 3px;font-size:10px}
 .customs-doc{font-family:Arial,"Microsoft YaHei",sans-serif;color:#000}

@@ -158,8 +158,8 @@ function product(input, { line = false } = {}) {
   result.hs = result.hs || result.hsCode || "";
   result.hsCode = result.hsCode || result.hs || "";
   if (!result.sku && !result.model && !result.name && !line) throw new Error("请填写 SKU、型号或品名。");
-  result.unit ||= "pcs";
-  result.currency = (/^[A-Z]{3}$/.test(result.currency.toUpperCase()) ? result.currency.toUpperCase() : "USD");
+  result.unit = trim(input?.unit, 30) || (line ? "pcs" : "");
+  result.currency = /^[A-Z]{3}$/.test(result.currency.toUpperCase()) ? result.currency.toUpperCase() : "";
 
   for (const field of productNumbers) {
     const value = input?.[field];
@@ -167,39 +167,39 @@ function product(input, { line = false } = {}) {
     if (value != null && value !== "" && result[field] === null) throw new Error("产品价格、重量和尺寸须为有效的非负数字。");
   }
 
-  // Sync dual property names between Etrady original and 0.1.0 schema
+  // Sync dual property names strictly preserving null (missing) vs explicit 0
   const upc = result.unitsPerCarton ?? result.perCarton;
   result.unitsPerCarton = upc;
-  result.perCarton = upc ?? 1;
+  result.perCarton = upc;
 
   const net = result.netKg ?? result.netWeight;
   result.netKg = net;
-  result.netWeight = net ?? 0;
+  result.netWeight = net;
 
   const gross = result.grossKg ?? result.grossWeight;
   result.grossKg = gross;
-  result.grossWeight = gross ?? 0;
+  result.grossWeight = gross;
 
   const len = result.lengthCm ?? result.length;
   result.lengthCm = len;
-  result.length = len ?? 0;
+  result.length = len;
 
   const wid = result.widthCm ?? result.width;
   result.widthCm = wid;
-  result.width = wid ?? 0;
+  result.width = wid;
 
   const hei = result.heightCm ?? result.height;
   result.heightCm = hei;
-  result.height = hei ?? 0;
+  result.height = hei;
 
   const unitPrice = numberOrNull(input?.unitPrice);
   if (result.price === null && unitPrice !== null) result.price = unitPrice;
-  result.unitPrice = result.price ?? 0;
+  result.unitPrice = result.price;
 
   if (result.unitsPerCarton !== null && (!Number.isInteger(result.unitsPerCarton) || result.unitsPerCarton === 0)) {
     throw new Error("每箱件数须为正整数。");
   }
-  if (result.netKg !== null && result.grossKg !== null && result.grossKg > 0 && result.grossKg < result.netKg) {
+  if (result.netKg !== null && result.grossKg !== null && result.grossKg < result.netKg) {
     throw new Error("单件毛重须大于或等于净重。");
   }
 
@@ -276,7 +276,7 @@ function normalizeDoc(input) {
       ...p,
       id: trim(item.id, 100) || randomUUID(),
       price,
-      unitPrice: price ?? 0,
+      unitPrice: price,
       quantity: qty,
       cartons: numberOrNull(item.cartons),
       productId: trim(item.productId, 100),
@@ -314,7 +314,7 @@ function calculate(order) {
       ...item,
       quantity: qty,
       price,
-      unitPrice: price ?? 0,
+      unitPrice: price,
       cartons,
       net,
       gross,
@@ -552,7 +552,7 @@ function normalizeSources(sources) {
 }
 
 function normalizeInquiry(input) {
-  const fields = pickText(input.fields, inquiryFields);
+  const fields = pickText(input.fields, [...inquiryFields, "targetPrice"]);
   const rows = Array.isArray(input.items) ? input.items.slice(0, 60).map(row => ({
     model: trim(row?.model),
     spec: trim(row?.spec),
@@ -560,12 +560,15 @@ function normalizeInquiry(input) {
     unit: trim(row?.unit, 30) || "pcs",
     unitPrice: numberOrNull(row?.unitPrice),
     sourceId: trim(row?.sourceId, 20),
+    modelQuote: trim(row?.modelQuote, 450),
+    quantityQuote: trim(row?.quantityQuote, 450),
+    specQuote: trim(row?.specQuote, 450),
     quote: trim(row?.quote, 450),
   })).filter(row => row.model || row.spec || row.quantity !== null) : [];
   const sources = normalizeSources(input.sources);
   const allowedSources = new Map(sources.map(source => [source.id, source]));
   const evidence = Array.isArray(input.evidence) ? input.evidence.slice(0, 160).flatMap(entry => {
-    if (!inquiryFields.includes(entry?.field)) return [];
+    if (![...inquiryFields, "targetPrice"].includes(entry?.field)) return [];
     const source = allowedSources.get(entry.sourceId);
     const quote = trim(entry.quote, 450);
     if (!source || !quote || !source.text.normalize("NFKC").includes(quote.normalize("NFKC"))) return [];

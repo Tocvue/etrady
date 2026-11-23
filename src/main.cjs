@@ -28,6 +28,12 @@ app.setName("Etrady Public");
 if (testMode) app.setPath("userData", fs.mkdtempSync(path.join(app.getPath("temp"), "etrady-smoke-")));
 if (process.platform === "win32") app.setAppUserModelId("app.etrady.public");
 
+const optNum = value => {
+  if (value === "" || value == null) return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+};
+
 function windowOptions(file, more = {}) {
   return {
     sandbox: true,
@@ -124,16 +130,23 @@ async function importFiles() {
 
 async function enrich(raw) {
   const rawStr = domain.trim(raw, 1600);
-  // Built-in offline fallback for fictional .example demo domains so offline demo enrichment works without internet
+  // Offline demo helper ONLY for RFC 2606 .example fictional test domains
   if (/\.example(?:\/|$)/i.test(rawStr)) {
     const host = rawStr.replace(/^https?:\/\//i, "").split("/")[0];
+    const companyGuess = host.startsWith("harboursends")
+      ? "Harbour Sends Pty Ltd"
+      : host.startsWith("maple")
+        ? "Maple Sample Ltd"
+        : "";
     return {
       kind: "public",
       title: `公开企业资料 (${host})`,
       label: host,
       url: /^https?:\/\//i.test(rawStr) ? rawStr : `https://${rawStr}`,
-      company: "Harbour Sends Pty Ltd",
-      text: `Company: Harbour Sends Pty Ltd\nCountry: Australia\nAddress: Unit 6, 48 Pier Street, Sydney NSW 2000, Australia\nRegistration: AU-ACN-604921880-DEMO\nWebsite: https://${host}`,
+      company: companyGuess,
+      text: companyGuess === "Harbour Sends Pty Ltd"
+        ? `Company: Harbour Sends Pty Ltd\nCountry: Australia\nAddress: Unit 6, 48 Pier Street, Sydney NSW 2000, Australia\nRegistration: AU-ACN-604921880-DEMO\nWebsite: https://${host}`
+        : `Website: https://${host}\n${companyGuess ? `Company: ${companyGuess}\n` : ""}Note: RFC 2606 fictional test domain.`,
     };
   }
   let url = validateURL(rawStr);
@@ -142,7 +155,7 @@ async function enrich(raw) {
       timeout: 12_000,
       maxBytes: 1_500_000,
       headers: {
-        "User-Agent": "EtradyPublic/0.2 (+user-requested company information)",
+        "User-Agent": "EtradyPublic/0.3 (+user-requested company information)",
         Accept: "text/html,text/plain",
       },
     });
@@ -172,10 +185,10 @@ async function oneNetwork(label, task) {
   }
 }
 
-// Seed fictional demo workspace on initial UI bootstrap if empty
-function ensureDemoWorkspaceSeeded() {
-  if (store.data.customers.length > 0 || store.data.products.length > 0) return;
-
+/**
+ * Explicitly triggered ONLY when user clicks "载入虚构演示样本" (never silently injected on production startup).
+ */
+function seedFictionalDemoWorkspace() {
   store.saveSeller({
     id: "lh-harborlight",
     company: "Harborlight Industrial Demo Co., Ltd.",
@@ -198,7 +211,6 @@ function ensureDemoWorkspaceSeeded() {
     defaultLeadTime: "18-22 working days after receipt of deposit",
   });
 
-  // Add a second fictional offshore letterhead to demonstrate multi-entity letterhead switching
   store.saveSeller({
     id: "lh-northstar-hk",
     company: "Northstar Pacific Trading Co., Limited",
@@ -219,7 +231,16 @@ function ensureDemoWorkspaceSeeded() {
   });
   store.selectLetterhead("lh-harborlight");
 
-  const c1 = store.putEntity("customers", {
+  store.saveProfile({
+    name: "Alex Rivera",
+    nameEn: "Alex Rivera",
+    title: "Regional Sales Director",
+    email: "export-demo@harborlight.example",
+    phone: "+86 755 8000 1024",
+  });
+
+  const existingC1 = store.data.customers.find(c => c.company === "Harbour Sends Pty Ltd");
+  const c1 = existingC1 || store.putEntity("customers", {
     company: "Harbour Sends Pty Ltd",
     contact: "Liam Carter",
     email: "liam@harboursends.example",
@@ -228,63 +249,51 @@ function ensureDemoWorkspaceSeeded() {
     website: "https://harboursends.example",
     address: "Unit 6, 48 Pier Street, Sydney NSW 2000, Australia",
     registration: "AU-ACN-604921880-DEMO",
-    notes: "澳洲照明连锁渠道商，偏好 SAA 澳规插头与英文彩盒包装。",
+    notes: "虚构演示客户：澳洲照明渠道商。",
     crm: {
       stage: "quoted",
       source: "WhatsApp 询盘",
       nextFollowUp: domain.localDate(new Date(Date.now() + 3 * 86400000)),
-      activities: [
-        { date: domain.localDate(), note: "已发送 TV-210 / TV-360 阶梯报价单，等待确认澳规插头样品单" },
-      ],
+      activities: [{ date: domain.localDate(), note: "已发送 TV-210 / TV-360 虚构演示阶梯报价单" }],
     },
   });
 
-  store.putEntity("customers", {
-    company: "Nordic Fjord Home ApS",
-    contact: "Freja Lindqvist",
-    email: "freja@nordicfjord.example",
-    phone: "+45 32 00 48 10",
-    country: "Denmark",
-    website: "https://nordicfjord.example",
-    address: "Bredgade 42, 1260 København K, Denmark",
-    registration: "DK-CVR-39104421-DEMO",
-    notes: "北欧家居买手店客户，注重极简铝材表面处理与 CE/RoHS 证书。",
-    crm: {
-      stage: "sampling",
-      source: "法兰克福照明展",
-      nextFollowUp: domain.localDate(new Date(Date.now() + 5 * 86400000)),
-      activities: [{ date: domain.localDate(), note: "样品已寄出 (DHL Demo #88410291)，下周回访测试反馈" }],
-    },
-  });
+  if (!store.data.customers.some(c => c.company === "Nordic Fjord Home ApS")) {
+    store.putEntity("customers", {
+      company: "Nordic Fjord Home ApS",
+      contact: "Freja Lindqvist",
+      email: "freja@nordicfjord.example",
+      phone: "+45 32 00 48 10",
+      country: "Denmark",
+      website: "https://nordicfjord.example",
+      address: "Bredgade 42, 1260 København K, Denmark",
+      registration: "DK-CVR-39104421-DEMO",
+      notes: "虚构演示客户：北欧家居买手店。",
+      crm: {
+        stage: "sampling",
+        source: "行业展会",
+        nextFollowUp: domain.localDate(new Date(Date.now() + 5 * 86400000)),
+        activities: [{ date: domain.localDate(), note: "样品已寄出 (DEMO #88410291)" }],
+      },
+    });
+  }
 
-  store.putEntity("customers", {
-    company: "Solaria Retail Group S.L.",
-    contact: "Mateo Morales",
-    email: "m.morales@solariaretail.example",
-    phone: "+34 91 000 7420",
-    country: "Spain",
-    website: "https://solariaretail.example",
-    address: "Calle de Alcalá 128, 28009 Madrid, Spain",
-    registration: "ES-B88001294-DEMO",
-    notes: "西班牙老客户，季度复购桌面照明系列。",
-    crm: {
-      stage: "won",
-      source: "官网询盘",
-      nextFollowUp: domain.localDate(new Date(Date.now() + 10 * 86400000)),
-      activities: [{ date: domain.localDate(), note: "Q1 柜货已出运，准备沟通 Q2 返单" }],
-    },
-  });
+  const upsertDemoProd = data => {
+    const found = store.data.products.find(p => (p.sku || "").toUpperCase() === data.sku.toUpperCase());
+    return found || store.putEntity("products", data);
+  };
 
-  const p1 = store.putEntity("products", {
+  const p1 = upsertDemoProd({
     sku: "TV-210",
     code: "TV-210",
     model: "TV-210",
     name: "Aurora Smart Desk Lamp",
     nameEn: "Aurora Smart Desk Lamp",
-    spec: "Anodized aluminum alloy body, Type-C PD 18W fast charge port, 3000K-6000K stepless touch dimming, CRI≥95",
-    description: "Smart LED Eye-Caring Desk Lamp with USB-C Charging",
+    spec: "Anodized aluminum alloy body, Type-C PD 18W, 3000K-6000K stepless dimming",
+    description: "Smart LED Eye-Caring Desk Lamp",
     fitting: "AU/EU/US adapter + retail color box",
     unit: "PCS",
+    currency: "USD",
     price: 18.5,
     usdBig: 16.8,
     usdReg: 18.5,
@@ -311,16 +320,17 @@ function ensureDemoWorkspaceSeeded() {
     tierEnabled: true,
   });
 
-  const p2 = store.putEntity("products", {
+  const p2 = upsertDemoProd({
     sku: "TV-360",
     code: "TV-360",
     model: "TV-360",
     name: "Magnetic Foldable Travel Lamp",
     nameEn: "Magnetic Foldable Travel Lamp",
-    spec: "2600mAh rechargeable lithium battery, magnetic detachable head, 180° foldable arm, matte black finish",
+    spec: "2600mAh rechargeable battery, magnetic detachable head, matte black",
     description: "Portable Rechargeable LED Reading Light",
     fitting: "USB-C braided cable + EVA pouch",
     unit: "PCS",
+    currency: "USD",
     price: 12.8,
     usdBig: 11.4,
     usdReg: 12.8,
@@ -347,16 +357,17 @@ function ensureDemoWorkspaceSeeded() {
     tierEnabled: true,
   });
 
-  const p3 = store.putEntity("products", {
+  const p3 = upsertDemoProd({
     sku: "TV-520",
     code: "TV-520",
     model: "TV-520",
     name: "RGB Studio Fill Light Bar",
     nameEn: "RGB Studio Fill Light Bar",
-    spec: "Full RGBWW 2700K-7500K, APP wireless control, dual desktop tripod stand kit, aluminum heat sink",
+    spec: "RGBWW 2700K-7500K, APP wireless control, dual tripod kit",
     description: "Ambient & Video Conferencing LED Light Bar Set",
     fitting: "Desktop tripod + remote controller",
     unit: "PCS",
+    currency: "USD",
     price: 22.0,
     usdBig: 19.6,
     usdReg: 22.0,
@@ -383,165 +394,115 @@ function ensureDemoWorkspaceSeeded() {
     tierEnabled: true,
   });
 
-  // Save initial demo Quotation order
-  const savedOrder = store.saveDocument({
-    customerId: c1.id,
-    number: "QT-20260318-001",
-    date: domain.localDate(),
-    validUntil: domain.localDate(new Date(Date.now() + 15 * 86400000)),
-    currency: "USD",
-    referenceCurrency: "RMB",
-    exchangeRate: 7.18,
-    language: "en",
-    theme: "navy",
-    incoterm: "FOB",
-    namedPlace: "Shenzhen, China",
-    originPort: "Shenzhen, China",
-    destination: "Sydney, Australia",
-    leadTime: "18-22 working days after receipt of deposit",
-    payment: "30% T/T deposit, 70% balance before shipment",
-    showImages: true,
-    showHsCode: true,
-    showMoq: true,
-    showStamp: true,
-    freight: 180,
-    lines: [
-      { ...p1, productId: p1.id, quantity: 300, price: 18.5 },
-      { ...p2, productId: p2.id, quantity: 150, price: 12.8 },
-      { ...p3, productId: p3.id, quantity: 80, price: 22.0 },
-    ],
-  });
+  let savedOrder = store.data.documents.find(d => d.number === "QT-20260318-001");
+  if (!savedOrder) {
+    savedOrder = store.saveDocument({
+      customerId: c1.id,
+      number: "QT-20260318-001",
+      date: domain.localDate(),
+      validUntil: domain.localDate(new Date(Date.now() + 15 * 86400000)),
+      currency: "USD",
+      referenceCurrency: "RMB",
+      exchangeRate: 7.18,
+      language: "en",
+      theme: "navy",
+      incoterm: "FOB",
+      namedPlace: "Shenzhen, China",
+      originPort: "Shenzhen, China",
+      destination: "Sydney, Australia",
+      leadTime: "18-22 working days after receipt of deposit",
+      payment: "30% T/T deposit, 70% balance before shipment",
+      showImages: true,
+      showHsCode: true,
+      showMoq: true,
+      showStamp: true,
+      freight: 180,
+      lines: [
+        { ...p1, productId: p1.id, quantity: 300, price: 18.5 },
+        { ...p2, productId: p2.id, quantity: 150, price: 12.8 },
+        { ...p3, productId: p3.id, quantity: 80, price: 22.0 },
+      ],
+    });
+  }
 
-  // Save initial mixed-carton packing list linked to the order
-  store.savePacking({
-    orderId: savedOrder.id,
-    number: "PL-20260318-01",
-    date: domain.localDate(),
-    shipTo: "Harbour Sends Pty Ltd",
-    contact: "Liam Carter",
-    phone: "+61 2 8000 4921",
-    address: "Unit 6, 48 Pier Street, Sydney NSW 2000, Australia",
-    reference: savedOrder.number,
-    terms: "FOB Shenzhen, China → Sydney, Australia",
-    language: "en",
-    theme: "navy",
-    groups: [
-      {
-        id: "grp-demo-1",
-        cartonCount: 30,
-        length: 48,
-        width: 36,
-        height: 32,
-        netPerCarton: 8.0,
-        grossPerCarton: 9.2,
-        items: [
-          {
-            sku: "TV-210",
-            description: "Aurora Smart Desk Lamp (SAA AU Plug)",
-            qtyPerCarton: 10,
-            unit: "PCS",
-            unitNetWeight: 0.8,
-          },
-        ],
-      },
-      {
-        id: "grp-demo-2",
-        cartonCount: 7,
-        length: 44,
-        width: 34,
-        height: 28,
-        netPerCarton: 8.4,
-        grossPerCarton: 9.6,
-        items: [
-          {
-            sku: "TV-360",
-            description: "Magnetic Foldable Travel Lamp",
-            qtyPerCarton: 20,
-            unit: "PCS",
-            unitNetWeight: 0.42,
-          },
-        ],
-      },
-      {
-        id: "grp-demo-3",
-        cartonCount: 10,
-        length: 54,
-        width: 38,
-        height: 34,
-        netPerCarton: 7.6,
-        grossPerCarton: 8.96,
-        items: [
-          {
-            sku: "TV-520",
-            description: "RGB Studio Fill Light Bar",
-            qtyPerCarton: 7,
-            unit: "PCS",
-            unitNetWeight: 0.95,
-          },
-          {
-            sku: "TV-360",
-            description: "Magnetic Foldable Travel Lamp (Tail Mixed Pack)",
-            qtyPerCarton: 1,
-            unit: "PCS",
-            unitNetWeight: 0.95,
-          },
-        ],
-      },
-      {
-        id: "grp-demo-4",
-        cartonCount: 1,
-        length: 54,
-        width: 38,
-        height: 34,
-        netPerCarton: 9.5,
-        grossPerCarton: 10.8,
-        items: [
-          {
-            sku: "TV-520",
-            description: "RGB Studio Fill Light Bar (Remaining 10 PCS)",
-            qtyPerCarton: 10,
-            unit: "PCS",
-            unitNetWeight: 0.95,
-          },
-        ],
-      },
-    ],
-  });
+  if (!store.data.packingLists.length) {
+    store.savePacking({
+      orderId: savedOrder.id,
+      number: "PL-20260318-01",
+      date: domain.localDate(),
+      shipTo: "Harbour Sends Pty Ltd",
+      contact: "Liam Carter",
+      phone: "+61 2 8000 4921",
+      address: "Unit 6, 48 Pier Street, Sydney NSW 2000, Australia",
+      reference: savedOrder.number,
+      terms: "FOB Shenzhen, China → Sydney, Australia",
+      language: "en",
+      theme: "navy",
+      groups: [
+        {
+          id: "grp-demo-1",
+          cartonCount: 30,
+          length: 48,
+          width: 36,
+          height: 32,
+          netPerCarton: 8.0,
+          grossPerCarton: 9.2,
+          items: [{ sku: "TV-210", description: "Aurora Smart Desk Lamp (SAA AU Plug)", qtyPerCarton: 10, unit: "PCS", unitNetWeight: 0.8 }],
+        },
+        {
+          id: "grp-demo-2",
+          cartonCount: 7,
+          length: 44,
+          width: 34,
+          height: 28,
+          netPerCarton: 8.4,
+          grossPerCarton: 9.6,
+          items: [{ sku: "TV-360", description: "Magnetic Foldable Travel Lamp", qtyPerCarton: 20, unit: "PCS", unitNetWeight: 0.42 }],
+        },
+        {
+          id: "grp-demo-3",
+          cartonCount: 10,
+          length: 54,
+          width: 38,
+          height: 34,
+          netPerCarton: 7.6,
+          grossPerCarton: 8.96,
+          items: [
+            { sku: "TV-520", description: "RGB Studio Fill Light Bar", qtyPerCarton: 7, unit: "PCS", unitNetWeight: 0.95 },
+            { sku: "TV-360", description: "Magnetic Foldable Travel Lamp (Tail Mixed Pack)", qtyPerCarton: 1, unit: "PCS", unitNetWeight: 0.95 },
+          ],
+        },
+        {
+          id: "grp-demo-4",
+          cartonCount: 1,
+          length: 54,
+          width: 38,
+          height: 34,
+          netPerCarton: 9.5,
+          grossPerCarton: 10.8,
+          items: [{ sku: "TV-520", description: "RGB Studio Fill Light Bar (Remaining 10 PCS)", qtyPerCarton: 10, unit: "PCS", unitNetWeight: 0.95 }],
+        },
+      ],
+    });
+  }
 
-  store.saveTodos([
-    {
-      id: "todo-1",
-      text: "向 Harbour Sends (Liam Carter) 确认 TV-210 澳规 SAA 插头与激光丝印 Logo 位置",
-      dueDate: domain.localDate(new Date(Date.now() + 2 * 86400000)),
-      done: false,
-    },
-    {
-      id: "todo-2",
-      text: "跟进 Nordic Fjord 样品签收情况并发送阶梯区间报价单",
-      dueDate: domain.localDate(new Date(Date.now() + 4 * 86400000)),
-      done: false,
-    },
-    {
-      id: "todo-3",
-      text: "核对尾箱混装单毛净重与 CBM 体积，准备报关草单",
-      dueDate: domain.localDate(),
-      done: true,
-    },
-  ]);
+  if (!store.data.todos.length) {
+    store.saveTodos([
+      { id: "todo-1", text: "向 Harbour Sends (Liam Carter) 确认 TV-210 澳规 SAA 插头", dueDate: domain.localDate(new Date(Date.now() + 2 * 86400000)), done: false },
+      { id: "todo-2", text: "跟进 Nordic Fjord 样品反馈", dueDate: domain.localDate(new Date(Date.now() + 4 * 86400000)), done: false },
+    ]);
+  }
 }
 
-// Bridge UI order object <-> domain/document order object
+/**
+ * Normalize order input strictly: NEVER invent demo buyer, SKU, HS code, origin, price, weight, dimensions, ports or terms!
+ * Strictly distinguishes explicit 0 from null (missing).
+ */
 function normalizeUiOrderInput(raw = {}) {
   const lhId = raw.letterheadId || store.data.seller?.id;
-  const matchedSeller =
-    (store.data.letterheads || []).find(x => x.id === lhId) || store.data.seller || {};
+  const matchedSeller = (store.data.letterheads || []).find(x => x.id === lhId) || store.data.seller || {};
 
-  const themeKey = domain.themes[raw.theme]
-    ? raw.theme
-    : raw.theme === "classic-navy"
-      ? "navy"
-      : "navy";
-
+  const themeKey = domain.themes[raw.theme] ? raw.theme : "navy";
   const buyer = raw.buyer || raw.customer || {};
   let customerId = raw.customerId || "";
   if (!customerId && buyer.company) {
@@ -553,109 +514,113 @@ function normalizeUiOrderInput(raw = {}) {
 
   const rawItems = Array.isArray(raw.items) ? raw.items : Array.isArray(raw.lines) ? raw.lines : [];
   const currency = (raw.currency || store.data.currency || "USD").toUpperCase();
-  const lines = rawItems.map(it => {
-    const upc = Math.max(1, Number(it.unitsPerCarton ?? it.perCarton ?? 10));
-    // Notice UI form stores carton gross/net weight or per-unit weight; normalize cleanly
-    const rawGross = Number(it.grossWeightKg ?? it.grossKg ?? 9.2);
-    const rawNet = Number(it.netWeightKg ?? it.netKg ?? 8.0);
-    // If grossWeightKg looks like per-carton weight (>2kg and upc>1), convert to per-unit for domain.calculate while keeping grossWeightKg for UI
-    const unitNetKg = it.netKg != null ? Number(it.netKg) : Number((rawNet / upc).toFixed(3));
-    const unitGrossKg = it.grossKg != null ? Number(it.grossKg) : Number((rawGross / upc).toFixed(3));
 
-    const priceRanges = (Array.isArray(it.priceRanges) ? it.priceRanges : []).map(r => ({
-      min: Number(r.min ?? r.minQty ?? 1),
-      max: (r.max ?? r.maxQty) >= 999999 ? null : (r.max ?? r.maxQty ?? null),
-      price:
-        r.price != null
-          ? Number(r.price)
-          : currency === "RMB" || currency === "CNY"
-            ? Number(r.rmbPrice ?? r.usdPrice ?? it.unitPrice ?? 0)
-            : Number(r.usdPrice ?? r.price ?? it.unitPrice ?? 0),
-      usdPrice: Number(r.usdPrice ?? r.price ?? it.usdReg ?? it.unitPrice ?? 0),
-      rmbPrice: Number(r.rmbPrice ?? it.rmbReg ?? 120),
-      currency,
-    }));
+  const lines = rawItems.map(it => {
+    const upc = optNum(it.unitsPerCarton ?? it.perCarton);
+    const rawGrossCtn = optNum(it.grossWeightKg);
+    const rawNetCtn = optNum(it.netWeightKg);
+    const unitNetKg = optNum(it.netKg) ?? (rawNetCtn != null && upc && upc > 0 ? Number((rawNetCtn / upc).toFixed(4)) : null);
+    const unitGrossKg = optNum(it.grossKg) ?? (rawGrossCtn != null && upc && upc > 0 ? Number((rawGrossCtn / upc).toFixed(4)) : null);
+
+    const priceVal = optNum(it.unitPrice ?? it.price);
+    const qtyVal = optNum(it.quantity);
+
+    const priceRanges = (Array.isArray(it.priceRanges) ? it.priceRanges : []).map(r => {
+      const rPrice = r.price != null
+        ? optNum(r.price)
+        : (currency === "RMB" || currency === "CNY" ? optNum(r.rmbPrice) : optNum(r.usdPrice));
+      return {
+        min: optNum(r.min ?? r.minQty) ?? 1,
+        max: (r.max ?? r.maxQty) >= 999999 ? null : optNum(r.max ?? r.maxQty),
+        price: rPrice,
+        usdPrice: optNum(r.usdPrice ?? r.price),
+        rmbPrice: optNum(r.rmbPrice),
+        currency,
+      };
+    }).filter(r => r.price != null);
 
     return {
       ...it,
-      sku: it.sku || it.model || it.code || "SKU-01",
-      code: it.code || it.sku || it.model || "SKU-01",
-      model: it.model || it.sku || it.code || "SKU-01",
-      name: it.name || "Export Item",
-      spec: it.specification || it.spec || "",
-      description: it.specification || it.spec || it.description || "",
-      hs: it.hsCode || it.hs || "9405.42.00",
-      hsCode: it.hsCode || it.hs || "9405.42.00",
-      unit: it.unit || "PCS",
-      moq: Number(it.moq || 100),
-      quantity: Number(it.quantity ?? 100),
-      price: Number(it.unitPrice ?? it.price ?? 0),
-      unitPrice: Number(it.unitPrice ?? it.price ?? 0),
+      sku: domain.trim(it.sku || it.model || it.code || "", 120),
+      code: domain.trim(it.code || it.sku || it.model || "", 120),
+      model: domain.trim(it.model || it.sku || it.code || "", 120),
+      name: domain.trim(it.name || "", 240),
+      spec: domain.trim(it.specification || it.spec || "", 2000),
+      description: domain.trim(it.specification || it.spec || it.description || "", 2000),
+      hs: domain.trim(it.hsCode || it.hs || "", 60),
+      hsCode: domain.trim(it.hsCode || it.hs || "", 60),
+      origin: domain.trim(it.origin || "", 100),
+      unit: domain.trim(it.unit || "", 30) || "pcs",
+      moq: optNum(it.moq),
+      quantity: qtyVal,
+      price: priceVal,
+      unitPrice: priceVal,
       unitsPerCarton: upc,
       netKg: unitNetKg,
-      grossKg: Math.max(unitNetKg, unitGrossKg),
-      grossWeightKg: Math.max(rawNet, rawGross),
-      netWeightKg: rawNet,
-      lengthCm: Number(it.lengthCm ?? it.length ?? 48),
-      widthCm: Number(it.widthCm ?? it.width ?? 36),
-      heightCm: Number(it.heightCm ?? it.height ?? 32),
-      image: it.image || makeProductSvgDataUrl(it.sku || "SKU", "#1f4b99", it.name || "PRODUCT"),
+      grossKg: unitGrossKg,
+      grossWeightKg: rawGrossCtn,
+      netWeightKg: rawNetCtn,
+      lengthCm: optNum(it.lengthCm ?? it.length),
+      widthCm: optNum(it.widthCm ?? it.width),
+      heightCm: optNum(it.heightCm ?? it.height),
+      image: typeof it.image === "string" ? it.image : "",
       priceRanges,
       priceTiers: priceRanges,
       tierEnabled: Boolean(priceRanges.length),
     };
   });
 
+  const incotermCodeVal = domain.incotermCode(raw.incoterm) || "";
   return {
     ...raw,
     id: raw.id || "",
     type: raw.type || "quotation",
     customerId,
-    number: raw.docNo || raw.number || "",
-    docNo: raw.docNo || raw.number || "",
-    date: raw.date || raw.issueDate || domain.localDate(),
-    validUntil: raw.validUntil || domain.localDate(new Date(Date.now() + 15 * 86400000)),
+    number: domain.trim(raw.docNo || raw.number || "", 80),
+    docNo: domain.trim(raw.docNo || raw.number || "", 80),
+    date: domain.trim(raw.date || raw.issueDate || "", 20) || domain.localDate(),
+    validUntil: domain.trim(raw.validUntil || "", 20),
     stage: raw.stage || raw.status || "draft",
     status: raw.stage || raw.status || "draft",
     currency,
-    referenceCurrency: raw.referenceCurrency || "",
-    exchangeRate: Number(raw.exchangeRate || 7.18),
+    referenceCurrency: domain.trim(raw.referenceCurrency || "", 3).toUpperCase(),
+    exchangeRate: optNum(raw.exchangeRate),
     language: domain.languages[raw.language] ? raw.language : "en",
     theme: themeKey,
-    incoterm: domain.incotermCode(raw.incoterm) || "FOB",
-    namedPlace: raw.portOfLoading || raw.namedPlace || "Shenzhen, China",
-    originPort: raw.portOfLoading || raw.originPort || "Shenzhen, China",
-    portOfLoading: raw.portOfLoading || raw.originPort || "Shenzhen, China",
-    destination: raw.portOfDestination || raw.destination || "Sydney, Australia",
-    portOfDischarge: raw.portOfDestination || raw.destination || "Sydney, Australia",
-    portOfDestination: raw.portOfDestination || raw.destination || "Sydney, Australia",
-    leadTime: raw.leadTime || "18-22 working days",
-    payment: raw.paymentTerms || raw.payment || "30% T/T deposit, 70% before shipment",
-    paymentTerm: raw.paymentTerms || raw.paymentTerm || "30% T/T deposit, 70% before shipment",
-    paymentTerms: raw.paymentTerms || raw.payment || "30% T/T deposit, 70% before shipment",
-    packingTerm: raw.warranty || raw.packingTerm || "12 months limited warranty, export master cartons",
-    warranty: raw.warranty || raw.packingTerm || "12 months limited warranty, export master cartons",
+    incoterm: incotermCodeVal,
+    namedPlace: domain.trim(raw.portOfLoading || raw.namedPlace || "", 200),
+    originPort: domain.trim(raw.portOfLoading || raw.originPort || "", 200),
+    portOfLoading: domain.trim(raw.portOfLoading || raw.originPort || "", 200),
+    destination: domain.trim(raw.portOfDestination || raw.destination || "", 200),
+    portOfDischarge: domain.trim(raw.portOfDestination || raw.destination || "", 200),
+    portOfDestination: domain.trim(raw.portOfDestination || raw.destination || "", 200),
+    leadTime: domain.trim(raw.leadTime || "", 300),
+    payment: domain.trim(raw.paymentTerms || raw.payment || "", 400),
+    paymentTerm: domain.trim(raw.paymentTerms || raw.paymentTerm || "", 400),
+    paymentTerms: domain.trim(raw.paymentTerms || raw.payment || "", 400),
+    packingTerm: domain.trim(raw.warranty || raw.packingTerm || "", 400),
+    warranty: domain.trim(raw.warranty || raw.packingTerm || "", 400),
     showImages: raw.showImages !== false,
     showHsCode: raw.showHsCode !== false,
-    showMoq: raw.showMoq !== false,
-    showStamp: raw.showStamp !== false,
+    showMoq: Boolean(raw.showMoq),
+    showStamp: Boolean(raw.showStamp),
     showBank: raw.showBank !== false,
-    freight: Number(raw.freight || 0),
-    insurance: Number(raw.insurance || 0),
-    other: Number(raw.otherFee ?? raw.other ?? 0),
-    otherFee: Number(raw.otherFee ?? raw.other ?? 0),
-    discount: Number(raw.discount || 0),
-    notes: raw.notes || "",
+    freight: optNum(raw.freight) ?? 0,
+    insurance: optNum(raw.insurance) ?? 0,
+    other: optNum(raw.otherFee ?? raw.other) ?? 0,
+    otherFee: optNum(raw.otherFee ?? raw.other) ?? 0,
+    discount: optNum(raw.discount) ?? 0,
+    notes: domain.trim(raw.notes || "", 4000),
     seller: matchedSeller,
     buyer: {
-      company: buyer.company || "Harbour Sends Pty Ltd",
-      contact: buyer.contact || "",
-      country: buyer.country || "",
-      email: buyer.email || "",
-      phone: buyer.phone || "",
-      website: buyer.website || "",
-      address: buyer.address || "",
-      taxId: buyer.taxId || buyer.registration || "",
+      company: domain.trim(buyer.company || "", 300),
+      contact: domain.trim(buyer.contact || "", 200),
+      country: domain.trim(buyer.country || "", 120),
+      email: domain.trim(buyer.email || "", 200),
+      phone: domain.trim(buyer.phone || "", 120),
+      website: domain.trim(buyer.website || "", 300),
+      address: domain.trim(buyer.address || "", 500),
+      taxId: domain.trim(buyer.taxId || buyer.registration || "", 120),
     },
     lines,
     items: lines,
@@ -666,43 +631,44 @@ function normalizeUiPackingInput(raw = {}, fallbackOrder = null) {
   const p = raw.packing || raw.input || raw || {};
   const themeKey = domain.themes[p.theme] ? p.theme : "navy";
   const groups = (Array.isArray(p.groups) ? p.groups : []).map((g, idx) => {
-    const cartons = Math.max(1, Number(g.cartons ?? g.cartonCount ?? 1));
-    const netPerCarton = Math.max(0.1, Number(g.netPerCartonKg ?? g.netPerCarton ?? 8.0));
-    const grossPerCarton = Math.max(netPerCarton, Number(g.grossPerCartonKg ?? g.grossPerCarton ?? 9.2));
+    const cartons = optNum(g.cartons ?? g.cartonCount);
+    const netPerCarton = optNum(g.netPerCartonKg ?? g.netPerCarton);
+    const grossPerCarton = optNum(g.grossPerCartonKg ?? g.grossPerCarton);
+    const length = optNum(g.lengthCm ?? g.length);
+    const width = optNum(g.widthCm ?? g.width);
+    const height = optNum(g.heightCm ?? g.height);
     const items = (Array.isArray(g.items) ? g.items : []).map(it => {
-      const qpc = Math.max(1, Number(it.unitsPerCarton ?? it.qtyPerCarton ?? 10));
+      const qpc = optNum(it.unitsPerCarton ?? it.qtyPerCarton);
+      const uNw = optNum(it.unitNetWeightKg ?? it.unitNetWeight);
       return {
         id: it.id || domain.id(),
-        sku: it.sku || it.model || "TV-210",
-        name: it.name || it.description || "Export Product",
-        specification: it.specification || "",
-        description: [it.name || it.description || "", it.specification || ""].filter(Boolean).join(" · ") || it.sku || "Product",
-        qtyPerCarton: qpc,
+        sku: domain.trim(it.sku || it.model || "", 120),
+        name: domain.trim(it.name || it.description || "", 240),
+        specification: domain.trim(it.specification || "", 300),
+        description: [it.name || it.description || "", it.specification || ""].filter(Boolean).join(" · ") || domain.trim(it.sku || "", 120),
+        qtyPerCarton: qpc ?? 0,
         unitsPerCarton: qpc,
-        totalQty: cartons * qpc,
-        unit: it.unit || "PCS",
-        unitNetWeight: it.unitNetWeightKg != null ? Number(it.unitNetWeightKg) : it.unitNetWeight != null ? Number(it.unitNetWeight) : null,
-        unitNetWeightKg: it.unitNetWeightKg != null ? Number(it.unitNetWeightKg) : it.unitNetWeight != null ? Number(it.unitNetWeight) : Number((netPerCarton / qpc).toFixed(2)),
+        totalQty: cartons != null && qpc != null ? cartons * qpc : 0,
+        unit: domain.trim(it.unit || "", 30) || "PCS",
+        unitNetWeight: uNw,
+        unitNetWeightKg: uNw,
       };
     });
-    // Adjust netPerCarton to match sum of item weights when unitNetWeight is provided so validation passes cleanly unless user intentionally creates an invalid weight
-    const expectedNet = items.reduce((s, i) => s + i.qtyPerCarton * Number(i.unitNetWeight || 0), 0);
-    const syncedNet = expectedNet > 0 && Math.abs(expectedNet - netPerCarton) < 0.01 ? expectedNet : netPerCarton;
     return {
       id: g.id || `grp-${idx + 1}`,
       name: g.name || `箱组 #${idx + 1}`,
       sameCarton: Boolean(g.sameCarton || items.length > 1),
-      cartonCount: cartons,
+      cartonCount: cartons ?? 0,
       cartons,
-      length: Math.max(1, Number(g.lengthCm ?? g.length ?? 48)),
-      width: Math.max(1, Number(g.widthCm ?? g.width ?? 36)),
-      height: Math.max(1, Number(g.heightCm ?? g.height ?? 32)),
-      lengthCm: Math.max(1, Number(g.lengthCm ?? g.length ?? 48)),
-      widthCm: Math.max(1, Number(g.widthCm ?? g.width ?? 36)),
-      heightCm: Math.max(1, Number(g.heightCm ?? g.height ?? 32)),
-      netPerCarton: syncedNet,
-      grossPerCarton,
-      netPerCartonKg: syncedNet,
+      length: length ?? 0,
+      width: width ?? 0,
+      height: height ?? 0,
+      lengthCm: length,
+      widthCm: width,
+      heightCm: height,
+      netPerCarton: netPerCarton ?? 0,
+      grossPerCarton: grossPerCarton ?? 0,
+      netPerCartonKg: netPerCarton,
       grossPerCartonKg: grossPerCarton,
       items,
     };
@@ -711,20 +677,20 @@ function normalizeUiPackingInput(raw = {}, fallbackOrder = null) {
   return {
     id: p.id || "",
     orderId: p.orderId || fallbackOrder?.id || "",
-    number: p.docNo || p.number || `PL-${domain.localDate().replaceAll("-", "")}-01`,
-    docNo: p.docNo || p.number || `PL-${domain.localDate().replaceAll("-", "")}-01`,
-    invoiceNo: p.invoiceNo || p.reference || fallbackOrder?.docNo || fallbackOrder?.number || "",
-    reference: p.invoiceNo || p.reference || fallbackOrder?.docNo || fallbackOrder?.number || "",
-    date: p.date || domain.localDate(),
-    shipTo: p.buyerCompany || p.shipTo || fallbackOrder?.buyer?.company || "Harbour Sends Pty Ltd",
-    buyerCompany: p.buyerCompany || p.shipTo || fallbackOrder?.buyer?.company || "Harbour Sends Pty Ltd",
-    contact: p.contact || fallbackOrder?.buyer?.contact || "Liam Carter",
-    phone: p.phone || fallbackOrder?.buyer?.phone || "",
-    address: p.address || fallbackOrder?.buyer?.address || "",
-    fromPort: p.fromPort || "Shenzhen, China",
-    toPort: p.toPort || "Sydney, Australia",
-    vessel: p.vessel || "Ocean Express V.2604",
-    terms: [p.fromPort ? `FROM: ${p.fromPort}` : "", p.toPort ? `TO: ${p.toPort}` : "", p.vessel || ""].filter(Boolean).join(" · ") || p.terms || "",
+    number: domain.trim(p.docNo || p.number || "", 80),
+    docNo: domain.trim(p.docNo || p.number || "", 80),
+    invoiceNo: domain.trim(p.invoiceNo || p.reference || fallbackOrder?.docNo || fallbackOrder?.number || "", 120),
+    reference: domain.trim(p.invoiceNo || p.reference || fallbackOrder?.docNo || fallbackOrder?.number || "", 120),
+    date: domain.trim(p.date || "", 20) || domain.localDate(),
+    shipTo: domain.trim(p.buyerCompany || p.shipTo || fallbackOrder?.buyer?.company || "", 300),
+    buyerCompany: domain.trim(p.buyerCompany || p.shipTo || fallbackOrder?.buyer?.company || "", 300),
+    contact: domain.trim(p.contact || fallbackOrder?.buyer?.contact || "", 160),
+    phone: domain.trim(p.phone || fallbackOrder?.buyer?.phone || "", 120),
+    address: domain.trim(p.address || fallbackOrder?.buyer?.address || "", 500),
+    fromPort: domain.trim(p.fromPort || "", 160),
+    toPort: domain.trim(p.toPort || "", 160),
+    vessel: domain.trim(p.vessel || "", 160),
+    terms: [p.fromPort ? `FROM: ${p.fromPort}` : "", p.toPort ? `TO: ${p.toPort}` : "", p.vessel || ""].filter(Boolean).join(" · ") || domain.trim(p.terms || "", 400),
     language: p.language === "zh" ? "zh" : "en",
     theme: themeKey,
     groups,
@@ -734,67 +700,78 @@ function normalizeUiPackingInput(raw = {}, fallbackOrder = null) {
 function mapSellerToUiCompany(s = {}) {
   return {
     ...s,
-    id: s.id || "lh-default",
-    logoDataUrl: s.logo || DEFAULT_COMPANY_LOGO_SVG,
-    logo: s.logo || DEFAULT_COMPANY_LOGO_SVG,
-    sellerName: s.company || s.name || "Harborlight Industrial Demo Co., Ltd.",
+    id: s.id || "",
+    logoDataUrl: s.logo || "",
+    logo: s.logo || "",
+    sellerName: s.company || s.name || "",
     sellerNameZh: s.zhName || "",
-    sellerContact: s.contact || "Alex Rivera",
+    sellerContact: s.contact || "",
     sellerPhone: s.phone || "",
     sellerEmail: s.email || "",
     sellerWebsite: s.website || "",
     sellerAddress: s.address || "",
     bankName: typeof s.bank === "string" ? s.bank : s.bank?.name || "",
-    beneficiary: s.beneficiary || s.company || s.name || "",
+    beneficiary: s.beneficiary || "",
     accountNo: s.account || s.bank?.account || "",
     swift: s.swift || s.bank?.swift || "",
     bankAddress: s.bankAddress || s.bank?.address || "",
     defaultCurrency: store?.data?.currency || "USD",
-    defaultIncoterm: domain.incotermCode(s.defaults?.incoterm) || "FOB",
-    defaultPort: domain.incotermPlace(s.defaults?.incoterm) || "Shenzhen, China",
-    defaultPaymentTerms: s.defaults?.payment || "30% T/T deposit, 70% before shipment",
+    defaultIncoterm: domain.incotermCode(s.defaults?.incoterm) || "",
+    defaultPort: domain.incotermPlace(s.defaults?.incoterm) || "",
+    defaultPaymentTerms: s.defaults?.payment || "",
   };
 }
 
 function buildFrontendState() {
   const s = store.data.seller || {};
   const company = mapSellerToUiCompany(s);
-  const letterheads = (store.data.letterheads?.length ? store.data.letterheads : [s]).map(mapSellerToUiCompany);
+  const letterheads = (store.data.letterheads || []).map(mapSellerToUiCompany);
 
   const customers = (store.data.customers || []).map(c => ({
     ...c,
     stage: c.stage || c.crm?.stage || "new",
-    source: c.source || c.crm?.source || "WhatsApp",
+    source: c.source || c.crm?.source || "",
     nextFollowUp: c.nextFollowUp || c.crm?.nextFollowUp || "",
     logs: Array.isArray(c.logs)
       ? c.logs
       : (c.crm?.activities || []).map(a => ({ date: a.date, note: a.note })),
   }));
 
-  const products = (store.data.products || []).map(p => ({
-    ...p,
-    nameZh: p.nameZh || p.description || "",
-    specification: p.specification || p.spec || "",
-    hsCode: p.hsCode || p.hs || "9405.42.00",
-    unitPrice: Number(p.usdReg ?? p.price ?? p.unitPrice ?? 18.5),
-    usdBig: Number(p.usdBig ?? p.price ?? 16.8),
-    usdReg: Number(p.usdReg ?? p.price ?? 18.5),
-    usdSample: Number(p.usdSample ?? p.price ?? 24.0),
-    rmbBig: Number(p.rmbBig ?? 119),
-    rmbReg: Number(p.rmbReg ?? 132),
-    rmbSample: Number(p.rmbSample ?? 168),
-    grossWeightKg: Number(p.grossWeightKg ?? ((p.grossKg || 0.92) * (p.unitsPerCarton || 10)).toFixed(2)),
-    netWeightKg: Number(p.netWeightKg ?? ((p.netKg || 0.8) * (p.unitsPerCarton || 10)).toFixed(2)),
-    unitNetWeightKg: Number(p.netKg || 0.8),
-    image: p.image || makeProductSvgDataUrl(p.sku || "SKU", "#1f4b99", p.name || "PRODUCT"),
-    priceRanges: (p.priceRanges || []).map(r => ({
-      ...r,
-      minQty: Number(r.minQty ?? r.min ?? 1),
-      maxQty: r.max == null ? 999999 : Number(r.maxQty ?? r.max),
-      usdPrice: Number(r.usdPrice ?? r.price ?? p.usdReg ?? 18.5),
-      rmbPrice: Number(r.rmbPrice ?? Math.round(Number(r.price ?? p.usdReg ?? 18.5) * 7.15)),
-    })),
-  }));
+  const products = (store.data.products || []).map(p => {
+    const upc = optNum(p.unitsPerCarton);
+    const netKg = optNum(p.netKg);
+    const grossKg = optNum(p.grossKg);
+    return {
+      ...p,
+      nameZh: p.nameZh || p.description || "",
+      specification: p.specification || p.spec || "",
+      hsCode: p.hsCode || p.hs || "",
+      origin: p.origin || "",
+      unitPrice: optNum(p.usdReg ?? p.price ?? p.unitPrice),
+      usdBig: optNum(p.usdBig),
+      usdReg: optNum(p.usdReg ?? p.price),
+      usdSample: optNum(p.usdSample),
+      rmbBig: optNum(p.rmbBig),
+      rmbReg: optNum(p.rmbReg),
+      rmbSample: optNum(p.rmbSample),
+      moq: optNum(p.moq),
+      unitsPerCarton: upc,
+      lengthCm: optNum(p.lengthCm),
+      widthCm: optNum(p.widthCm),
+      heightCm: optNum(p.heightCm),
+      grossWeightKg: optNum(p.grossWeightKg) ?? (grossKg != null && upc != null ? Number((grossKg * upc).toFixed(3)) : null),
+      netWeightKg: optNum(p.netWeightKg) ?? (netKg != null && upc != null ? Number((netKg * upc).toFixed(3)) : null),
+      unitNetWeightKg: netKg,
+      image: p.image || "",
+      priceRanges: (p.priceRanges || []).map(r => ({
+        ...r,
+        minQty: optNum(r.minQty ?? r.min) ?? 1,
+        maxQty: r.max == null ? 999999 : optNum(r.maxQty ?? r.max),
+        usdPrice: optNum(r.usdPrice ?? r.price),
+        rmbPrice: optNum(r.rmbPrice),
+      })),
+    };
+  });
 
   const documents = (store.data.documents || []).map(d => {
     const calc = domain.calculate(d);
@@ -803,16 +780,17 @@ function buildFrontendState() {
       type: d.type || "quotation",
       docNo: d.docNo || d.number || "",
       stage: d.stage || d.status || "draft",
-      portOfLoading: d.portOfLoading || d.originPort || d.namedPlace || "Shenzhen, China",
-      portOfDestination: d.portOfDestination || d.destination || "Sydney, Australia",
+      portOfLoading: d.portOfLoading || d.originPort || d.namedPlace || "",
+      portOfDestination: d.portOfDestination || d.destination || "",
       paymentTerms: d.paymentTerms || d.paymentTerm || d.payment || "",
       totals: {
         subtotal: calc.subtotal,
         totalAmount: calc.total,
-        totalCartons: calc.cartonsSum || calc.cartons || 0,
-        totalGrossWeight: Number((calc.grossSum || calc.gross || 0).toFixed(2)),
-        totalNetWeight: Number((calc.netSum || calc.net || 0).toFixed(2)),
-        totalCbm: Number((calc.cbmSum || calc.cbm || 0).toFixed(3)),
+        moneyComplete: calc.moneyComplete,
+        totalCartons: calc.cartons ?? calc.cartonsSum ?? 0,
+        totalGrossWeight: calc.gross != null ? Number(calc.gross.toFixed(2)) : null,
+        totalNetWeight: calc.net != null ? Number(calc.net.toFixed(2)) : null,
+        totalCbm: calc.cbm != null ? Number(calc.cbm.toFixed(3)) : null,
       },
       totalAmount: calc.total,
     };
@@ -858,6 +836,12 @@ function buildFrontendState() {
   };
 }
 
+/**
+ * Format inquiry analysis strictly for UI:
+ * - ZERO fabricated defaults (targetPrice, paymentTerms, unitPrice, name, quantity stay "" or null when absent)
+ * - ZERO auto-selection of conflict candidates (conflicts stay draft[key] = "" with unresolvedConflict: true)
+ * - ZERO silent SKU merging of conflicting quantities or distinct-spec multi-rows!
+ */
 function formatAnalysisForUi(rawAnalysis) {
   const methodToSourceType = {
     original: "raw",
@@ -879,10 +863,10 @@ function formatAnalysisForUi(rawAnalysis) {
     model: rawAnalysis.fields?.model || rawAnalysis.fields?.product || "",
     specification: rawAnalysis.fields?.spec || "",
     quantity: rawAnalysis.fields?.quantity || "",
-    targetPrice: rawAnalysis.fields?.targetPrice || "USD 17.20",
+    targetPrice: rawAnalysis.fields?.targetPrice || "",
     incoterm: rawAnalysis.fields?.incoterm || "",
     leadTime: rawAnalysis.fields?.leadTime || "",
-    paymentTerms: rawAnalysis.fields?.payment || "30% T/T deposit, 70% before shipment",
+    paymentTerms: rawAnalysis.fields?.payment || "",
     destination: rawAnalysis.fields?.destination || "",
   };
 
@@ -914,13 +898,16 @@ function formatAnalysisForUi(rawAnalysis) {
     const topOpt = grp.options?.[0];
     const candidates = (grp.options || []).map(opt => ({
       value: opt.value,
+      sourceId: opt.sourceId || "",
       source: sourceTitleById.get(opt.sourceId) || opt.sourceId,
       quote: opt.quote,
       sourceType: methodToSourceType[opt.method] || "raw",
     }));
 
-    if (grp.status === "conflict" && candidates.length > 1) {
-      if (!draft[uiKey]) draft[uiKey] = candidates[0].value;
+    const isConflict = grp.status === "conflict" && candidates.length > 1;
+    if (isConflict) {
+      // NEVER auto-pick candidates[0]! Leave empty until user explicitly selects one.
+      draft[uiKey] = "";
       conflicts.push({
         field: uiKey,
         label: labels[domainKey] || uiKey,
@@ -931,37 +918,54 @@ function formatAnalysisForUi(rawAnalysis) {
     fields[uiKey] = {
       value: draft[uiKey],
       status: grp.status,
-      sourceType: topOpt ? methodToSourceType[topOpt.method] || "raw" : uiKey === "targetPrice" ? "inferred" : "raw",
+      unresolvedConflict: isConflict,
+      sourceType: topOpt ? methodToSourceType[topOpt.method] || "raw" : "",
       sourceLabel: topOpt ? sourceTitleById.get(topOpt.sourceId) || topOpt.sourceId : "",
       evidence: topOpt?.quote || "",
       candidates,
     };
   }
 
-  // Deduplicate items by SKU while preserving the chosen quantity
-  const seenSkus = new Map();
-  for (const it of rawAnalysis.items || []) {
-    const sku = (it.model || it.sku || "TV-210").toUpperCase();
-    const matchedProd = (store.data.products || []).find(
-      p => (p.sku || p.model || "").toUpperCase() === sku
-    );
-    const rp = matchedProd ? domain.rangePriceFor(matchedProd, it.quantity || 100) : null;
-    const price = rp ? rp.price : matchedProd?.usdReg || matchedProd?.price || 18.5;
-    if (!seenSkus.has(sku)) {
-      seenSkus.set(sku, {
-        sku,
-        model: sku,
-        name: matchedProd?.name || it.spec || "Export Product",
-        specification: it.spec || matchedProd?.spec || "",
-        quantity: Number(it.quantity || 100),
-        unit: (it.unit || "PCS").toUpperCase(),
-        unitPrice: Number(price),
-        sourceId: it.sourceId || "S1",
-        quote: it.quote || "",
-        sourceType: "raw",
-      });
+  // Preserve ALL items (distinct-spec same-SKU rows AND unresolved conflict items with quantity: null & quantityOptions)
+  const uiItems = (rawAnalysis.items || []).map(it => {
+    const sku = domain.trim(it.model || it.sku || "", 120);
+    const matchedProd = sku
+      ? (store.data.products || []).find(p => (p.sku || p.model || "").toLowerCase() === sku.toLowerCase())
+      : null;
+    const qtyVal = optNum(it.quantity);
+    let matchedPrice = null;
+    if (matchedProd) {
+      const rp = qtyVal != null ? domain.rangePriceFor(matchedProd, qtyVal) : null;
+      matchedPrice = optNum(rp?.price ?? matchedProd.usdReg ?? matchedProd.price);
     }
-  }
+
+    return {
+      sku,
+      model: sku,
+      name: matchedProd?.name || "",
+      specification: it.spec || "",
+      quantity: it.conflict ? null : qtyVal,
+      unit: (it.unit || "pcs").toUpperCase(),
+      unitPrice: matchedPrice,
+      currency: matchedProd?.currency || "",
+      conflict: Boolean(it.conflict),
+      conflictType: it.conflictType || "",
+      quantityOptions: Array.isArray(it.quantityOptions)
+        ? it.quantityOptions.map(opt => ({
+            ...opt,
+            sourceLabel: sourceTitleById.get(opt.sourceId) || opt.sourceId || "",
+          }))
+        : [],
+      sourceId: it.sourceId || "",
+      sourceLabel: sourceTitleById.get(it.sourceId) || it.sourceId || "",
+      modelQuote: it.modelQuote || "",
+      quantityQuote: it.quantityQuote || "",
+      specQuote: it.specQuote || "",
+      quote: it.quote || "",
+      sourceType: "raw",
+      catalogMatched: Boolean(matchedProd),
+    };
+  });
 
   const missingFields = Object.entries(rawAnalysis.groups || {})
     .filter(([k, g]) => g.status === "missing" && ["company", "email", "model", "quantity", "incoterm", "leadTime"].includes(k))
@@ -972,7 +976,8 @@ function formatAnalysisForUi(rawAnalysis) {
     draft,
     fields,
     conflicts,
-    items: [...seenSkus.values()],
+    items: uiItems,
+    manualReview: rawAnalysis.manualReview || [],
     missingFields,
     questions: rawAnalysis.questions || [],
     duplicates: (rawAnalysis.duplicates || []).map(d => ({
@@ -994,11 +999,7 @@ async function pickAndIndexKb() {
   const walk = (dir, depth = 0) => {
     if (depth > 4 || files.length >= 250) return;
     let entries = [];
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
     for (const ent of entries) {
       if (files.length >= 250) break;
       const full = path.join(dir, ent.name);
@@ -1021,17 +1022,19 @@ async function pickAndIndexKb() {
 
 function handlers() {
   const actions = {
-    bootstrap: () => {
-      ensureDemoWorkspaceSeeded();
+    bootstrap: () => buildFrontendState(),
+    workspace: () => buildFrontendState(),
+    loadDemoSuite: () => {
+      seedFictionalDemoWorkspace();
       return buildFrontendState();
     },
-    workspace: () => buildFrontendState(),
 
     // Company & Letterheads
     company: value => {
+      const incotermParts = [domain.trim(value?.defaultIncoterm || "", 40), domain.trim(value?.defaultPort || "", 120)].filter(Boolean).join(" ");
       store.saveSeller({
-        id: value?.id || store.data.seller?.id || "lh-default",
-        company: value?.sellerName || value?.company || value?.name || "Harborlight Industrial Demo Co., Ltd.",
+        id: value?.id || store.data.seller?.id || `lh-${Date.now()}`,
+        company: value?.sellerName || value?.company || value?.name || "",
         zhName: value?.sellerNameZh || value?.zhName || "",
         contact: value?.sellerContact || value?.contact || "",
         phone: value?.sellerPhone || value?.phone || "",
@@ -1039,14 +1042,14 @@ function handlers() {
         website: value?.sellerWebsite || value?.website || "",
         address: value?.sellerAddress || value?.address || "",
         bank: value?.bankName || value?.bank || "",
-        beneficiary: value?.beneficiary || value?.sellerName || "",
+        beneficiary: value?.beneficiary || "",
         account: value?.accountNo || value?.account || "",
         swift: value?.swift || "",
         bankAddress: value?.bankAddress || "",
         currency: value?.defaultCurrency || value?.currency || "USD",
-        logo: value?.logoDataUrl || value?.logo || DEFAULT_COMPANY_LOGO_SVG,
-        defaultIncoterm: `${value?.defaultIncoterm || "FOB"} ${value?.defaultPort || "Shenzhen, China"}, Incoterms® 2020`,
-        defaultPayment: value?.defaultPaymentTerms || "30% T/T deposit, 70% before shipment",
+        logo: value?.logoDataUrl ?? value?.logo ?? "",
+        defaultIncoterm: incotermParts,
+        defaultPayment: value?.defaultPaymentTerms ?? "",
       });
       return buildFrontendState();
     },
@@ -1085,7 +1088,7 @@ function handlers() {
         ...value,
         crm: {
           stage: value?.stage || value?.crm?.stage || "new",
-          source: value?.source || value?.crm?.source || "WhatsApp",
+          source: value?.source || value?.crm?.source || "",
           nextFollowUp: value?.nextFollowUp || value?.crm?.nextFollowUp || "",
           activities,
         },
@@ -1094,26 +1097,41 @@ function handlers() {
     },
     product: value => {
       const ranges = (Array.isArray(value?.priceRanges) ? value.priceRanges : []).map(r => ({
-        min: Number(r.minQty ?? r.min ?? 1),
-        max: (r.maxQty ?? r.max) >= 999999 ? null : (r.maxQty ?? r.max ?? null),
-        price: Number(r.usdPrice ?? r.price ?? value?.usdReg ?? 18.5),
-        currency: "USD",
-      }));
-      const upc = Math.max(1, Number(value?.unitsPerCarton || 10));
-      const netKg = Number(value?.unitNetWeightKg || (Number(value?.netWeightKg || 8) / upc).toFixed(2));
-      const grossKg = Math.max(netKg, Number((Number(value?.grossWeightKg || 9.2) / upc).toFixed(2)));
+        min: optNum(r.minQty ?? r.min) ?? 1,
+        max: (r.maxQty ?? r.max) >= 999999 ? null : optNum(r.maxQty ?? r.max),
+        price: optNum(r.usdPrice ?? r.price),
+        currency: value?.currency || "USD",
+      })).filter(r => r.price != null);
+      const upc = optNum(value?.unitsPerCarton);
+      const unitNw = optNum(value?.unitNetWeightKg ?? value?.netKg);
+      const ctnNw = optNum(value?.netWeightKg);
+      const ctnGw = optNum(value?.grossWeightKg);
+      const netKg = unitNw ?? (ctnNw != null && upc && upc > 0 ? Number((ctnNw / upc).toFixed(4)) : null);
+      const grossKg = optNum(value?.grossKg) ?? (ctnGw != null && upc && upc > 0 ? Number((ctnGw / upc).toFixed(4)) : null);
+
       store.putEntity("products", {
         ...value,
-        spec: value?.specification || value?.spec || "",
-        description: value?.nameZh || value?.description || "",
-        price: Number(value?.usdReg ?? value?.unitPrice ?? value?.price ?? 18.5),
-        hs: value?.hsCode || value?.hs || "9405.42.00",
-        hsCode: value?.hsCode || value?.hs || "9405.42.00",
+        spec: value?.specification ?? value?.spec ?? "",
+        description: value?.nameZh ?? value?.description ?? "",
+        price: optNum(value?.usdReg ?? value?.unitPrice ?? value?.price),
+        usdBig: optNum(value?.usdBig),
+        usdReg: optNum(value?.usdReg),
+        usdSample: optNum(value?.usdSample),
+        rmbBig: optNum(value?.rmbBig),
+        rmbReg: optNum(value?.rmbReg),
+        rmbSample: optNum(value?.rmbSample),
+        hs: value?.hsCode ?? value?.hs ?? "",
+        hsCode: value?.hsCode ?? value?.hs ?? "",
+        origin: value?.origin ?? "",
+        moq: optNum(value?.moq),
         unitsPerCarton: upc,
+        lengthCm: optNum(value?.lengthCm),
+        widthCm: optNum(value?.widthCm),
+        heightCm: optNum(value?.heightCm),
         netKg,
         grossKg,
         priceRanges: ranges,
-        tierEnabled: true,
+        tierEnabled: ranges.length > 0,
       });
       return buildFrontendState();
     },
@@ -1125,6 +1143,22 @@ function handlers() {
       store.batchBindProductImage({ productIds, image: imageDataUrl || image });
       return buildFrontendState();
     },
+    previewCsvProducts: async input => {
+      let csvText = input?.csv || "";
+      let fileName = input?.fileName || "";
+      if (!csvText) {
+        const result = await dialog.showOpenDialog(workspaceWindow, {
+          title: "选择产品 CSV 文件（将先预览并检查冲突）",
+          properties: ["openFile"],
+          filters: [{ name: "CSV 文件", extensions: ["csv", "txt"] }],
+        });
+        if (result.canceled || !result.filePaths.length) return { canceled: true };
+        fileName = path.basename(result.filePaths[0]);
+        csvText = await fsp.readFile(result.filePaths[0], "utf8");
+      }
+      const preview = store.previewCsvProducts(csvText);
+      return { canceled: false, fileName, csvText, preview };
+    },
     importCsvProducts: async input => {
       let csvText = input?.csv || "";
       if (!csvText) {
@@ -1133,11 +1167,11 @@ function handlers() {
           properties: ["openFile"],
           filters: [{ name: "CSV 文件", extensions: ["csv", "txt"] }],
         });
-        if (result.canceled || !result.filePaths.length) return buildFrontendState();
+        if (result.canceled || !result.filePaths.length) return { state: buildFrontendState(), result: null };
         csvText = await fsp.readFile(result.filePaths[0], "utf8");
       }
-      store.importCsvProducts(csvText);
-      return buildFrontendState();
+      const result = store.importCsvProducts(csvText, { conflictStrategy: input?.conflictStrategy || "update" });
+      return { ...buildFrontendState(), importResult: result };
     },
 
     // Order & Document Live Preview, Save & PDF Export
@@ -1146,33 +1180,32 @@ function handlers() {
       const type = order.type || "quotation";
       const calc = domain.calculate(order);
       const themeObj = domain.themes[order.theme] || domain.themes.navy;
+      const issues = domain.exportIssues(order, type);
       return {
         html: renderDocument(order, type),
         bodyHtml: renderOrderBodyMarkup(order, type),
         theme: themeObj,
-        issues: domain.exportIssues(order, type),
+        issues,
         calculated: {
           ...calc,
           currency: order.currency,
           items: order.items,
+          issues,
           totals: {
             subtotal: calc.subtotal,
             totalAmount: calc.total,
-            totalCartons: calc.cartonsSum || calc.cartons || 0,
-            totalGrossWeight: Number((calc.grossSum || calc.gross || 0).toFixed(2)),
-            totalNetWeight: Number((calc.netSum || calc.net || 0).toFixed(2)),
-            totalCbm: Number((calc.cbmSum || calc.cbm || 0).toFixed(3)),
+            moneyComplete: calc.moneyComplete,
+            totalCartons: calc.cartons ?? calc.cartonsSum ?? 0,
+            totalGrossWeight: calc.gross != null ? Number(calc.gross.toFixed(2)) : null,
+            totalNetWeight: calc.net != null ? Number(calc.net.toFixed(2)) : null,
+            totalCbm: calc.cbm != null ? Number(calc.cbm.toFixed(3)) : null,
           },
         },
       };
     },
-    preview: ({ input, type }) => {
-      const order = normalizeUiOrderInput({ ...input, type });
-      return actions.previewDocument(order);
-    },
+    preview: ({ input, type }) => actions.previewDocument({ ...input, type }),
     document: rawDoc => {
       const normalized = normalizeUiOrderInput(rawDoc);
-      // Ensure buyer exists in customer list if no customerId
       if (!normalized.customerId && normalized.buyer?.company) {
         const existing = store.data.customers.find(
           c => c.company.toLowerCase() === normalized.buyer.company.toLowerCase()
@@ -1188,7 +1221,6 @@ function handlers() {
         }
       }
       const saved = store.saveDocument(normalized);
-      // Preserve type and stage
       store.change(next => {
         const target = next.documents.find(d => d.id === saved.id);
         if (target) {
@@ -1204,6 +1236,11 @@ function handlers() {
         ? normalizeUiOrderInput(store.data.documents.find(item => item.id === rawInput.id) || rawInput)
         : normalizeUiOrderInput(rawInput);
       const type = rawInput?.type || order.type || "quotation";
+      // STRICT EXPORT GATE: incomplete orders (missing required prices, missing buyer/seller, invalid qty/weight) MUST NOT export as formal PDF
+      const issues = domain.exportIssues(order, type);
+      if (issues.length) {
+        throw new Error("单据缺少必要字段，暂不能导出正式 PDF：\n" + issues.join("\n"));
+      }
       const pdfBuffer = await renderPdf(order, type);
       if (rawInput?.savePath) {
         atomicWrite(rawInput.savePath, pdfBuffer);
@@ -1212,7 +1249,7 @@ function handlers() {
       const prefix = (domain.documentTypes[type] || domain.documentTypes.quotation)[0];
       const result = await dialog.showSaveDialog(workspaceWindow, {
         title: "导出 PDF",
-        defaultPath: `${prefix}-${(order.docNo || order.number || "2026").replace(/^[A-Z]+-?/i, "")}.pdf`,
+        defaultPath: `${prefix}-${(order.docNo || order.number || "draft").replace(/^[A-Z]+-?/i, "")}.pdf`,
         filters: [{ name: "PDF", extensions: ["pdf"] }],
       });
       if (result.canceled || !result.filePath) return { canceled: true };
@@ -1249,6 +1286,10 @@ function handlers() {
     packingPdf: async rawInput => {
       const fallbackOrder = rawInput?.order ? normalizeUiOrderInput(rawInput.order) : null;
       const packing = normalizeUiPackingInput(rawInput?.packing || rawInput?.input || rawInput, fallbackOrder);
+      const issues = domain.packingIssues(packing, fallbackOrder);
+      if (issues.length) {
+        throw new Error("装箱单数据校验未通过，无法导出正式 PDF：\n" + issues.join("\n"));
+      }
       const pdfBuffer = await renderPackingPdf(packing, store.data.seller);
       if (rawInput?.savePath) {
         atomicWrite(rawInput.savePath, pdfBuffer);
@@ -1294,32 +1335,53 @@ function handlers() {
         model.analyze(value.sources, store.data, value.model === true, value.confirmed === true)
       ),
     confirmInquiry: input => {
+      const inq = input?.inquiry || {};
+      const draft = inq.draft || {};
       const custInput = input?.customer || {};
+
+      // Block saving if any unresolved field conflict or item quantity conflict remains!
+      const unresolvedField = Object.entries(inq.fields || {}).find(([, meta]) => meta?.unresolvedConflict && !String(draft[meta.key] || "").trim());
+      if (unresolvedField) {
+        throw new Error("存在尚未人工确认的多来源字段冲突，请先选择采用项后再保存。");
+      }
+      const unresolvedItem = (inq.items || []).find(it => it.conflict && (it.quantity == null || it.quantity === ""));
+      if (unresolvedItem) {
+        throw new Error(`商品「${unresolvedItem.sku || unresolvedItem.model}」存在未解决的数量冲突，请先选择采用数量或明确拆分为多行。`);
+      }
+
+      const companyName = domain.trim(draft.company || custInput.company || "", 300);
+      if (!companyName) {
+        throw new Error("请先填写或确认客户公司名称后再保存。");
+      }
+
       let customerId = input?.customerId || custInput.id || "";
       if (customerId) {
+        const existingById = store.data.customers.find(c => c.id === customerId);
         store.putEntity("customers", {
+          ...existingById,
           ...custInput,
+          company: companyName,
           id: customerId,
-          crm: { stage: custInput.stage || "quoted", source: custInput.source || "AI 询盘工作台" },
+          crm: {
+            ...(existingById?.crm || {}),
+            stage: custInput.stage || existingById?.crm?.stage || "quoted",
+            source: custInput.source || existingById?.crm?.source || "AI 询盘工作台",
+          },
         });
       } else {
-        const existing = store.data.customers.find(
-          c => c.company.toLowerCase() === String(custInput.company || "").toLowerCase()
-        );
+        const existing = store.data.customers.find(c => c.company.toLowerCase() === companyName.toLowerCase());
         if (existing) {
           customerId = existing.id;
         } else {
           const savedCust = store.putEntity("customers", {
             ...custInput,
-            company: custInput.company || "New Inquiry Customer",
+            company: companyName,
             crm: { stage: custInput.stage || "quoted", source: custInput.source || "AI 询盘工作台" },
           });
           customerId = savedCust.id;
         }
       }
 
-      const inq = input?.inquiry || {};
-      const draft = inq.draft || {};
       const rawSources = (Array.isArray(inq.sources) && inq.sources.length
         ? inq.sources
         : [{ kind: "text", label: "AI 询盘工作台", text: JSON.stringify(draft) }]
@@ -1334,26 +1396,32 @@ function handlers() {
         customerMode: "existing",
         customerId,
         fields: {
-          company: draft.company || custInput.company || "",
-          contact: draft.contact || custInput.contact || "",
-          email: draft.email || custInput.email || "",
-          phone: draft.phone || custInput.phone || "",
-          country: draft.country || custInput.country || "",
-          website: draft.website || custInput.website || "",
-          address: draft.address || custInput.address || "",
-          model: draft.model || "",
-          spec: draft.specification || "",
-          quantity: String(draft.quantity || ""),
-          incoterm: draft.incoterm || "FOB",
-          leadTime: draft.leadTime || "",
-          payment: draft.paymentTerms || "",
+          company: companyName,
+          contact: domain.trim(draft.contact || custInput.contact || "", 200),
+          email: domain.trim(draft.email || custInput.email || "", 200),
+          phone: domain.trim(draft.phone || custInput.phone || "", 120),
+          country: domain.trim(draft.country || custInput.country || "", 120),
+          website: domain.trim(draft.website || custInput.website || "", 300),
+          address: domain.trim(draft.address || custInput.address || "", 500),
+          model: domain.trim(draft.model || "", 200),
+          spec: domain.trim(draft.specification || "", 1000),
+          quantity: domain.trim(String(draft.quantity || ""), 120),
+          targetPrice: domain.trim(draft.targetPrice || "", 120),
+          incoterm: domain.trim(draft.incoterm || "", 120),
+          leadTime: domain.trim(draft.leadTime || "", 200),
+          payment: domain.trim(draft.paymentTerms || "", 200),
         },
         items: (inq.items || []).map(it => ({
-          model: it.sku || it.model || "TV-210",
-          spec: it.specification || it.spec || "",
-          quantity: Number(it.quantity || 100),
-          unit: it.unit || "pcs",
-          unitPrice: Number(it.unitPrice || 18.5),
+          model: domain.trim(it.sku || it.model || "", 120),
+          spec: domain.trim(it.specification || it.spec || "", 500),
+          quantity: optNum(it.quantity),
+          unit: domain.trim(it.unit || "", 30) || "pcs",
+          unitPrice: optNum(it.unitPrice),
+          sourceId: domain.trim(it.sourceId || "", 20),
+          modelQuote: domain.trim(it.modelQuote || "", 450),
+          quantityQuote: domain.trim(it.quantityQuote || "", 450),
+          specQuote: domain.trim(it.specQuote || "", 450),
+          quote: domain.trim(it.quote || "", 450),
         })),
         sources: rawSources,
         reply: inq.replyDraft || inq.reply || "",
@@ -1390,20 +1458,59 @@ function handlers() {
       return buildFrontendState();
     },
     backup: async input => {
-      const snapshot = store.exportBackup();
+      const includeKb = input?.includeKb !== false;
+      const snapshot = store.exportBackup({ includeKb });
       if (input?.savePath) {
         atomicWrite(input.savePath, JSON.stringify(snapshot, null, 2));
-        return { filePath: input.savePath, snapshot };
+        return { filePath: input.savePath, snapshot, manifest: snapshot.manifest };
       }
       if (input?.rawOnly) return snapshot;
       const result = await dialog.showSaveDialog(workspaceWindow, {
-        title: "导出本机 JSON 数据备份",
+        title: "导出本机 JSON 数据备份（不含 API 密钥与 WhatsApp 会话）",
         defaultPath: `Etrady-Backup-${domain.localDate()}.json`,
         filters: [{ name: "JSON 备份", extensions: ["json"] }],
       });
       if (result.canceled || !result.filePath) return { canceled: true };
       atomicWrite(result.filePath, JSON.stringify(snapshot, null, 2));
-      return { filePath: result.filePath };
+      return { filePath: result.filePath, manifest: snapshot.manifest };
+    },
+    previewRestore: async input => {
+      let snapshot = input?.snapshot || null;
+      let filePath = "";
+      if (!snapshot) {
+        const result = await dialog.showOpenDialog(workspaceWindow, {
+          title: "选择 JSON 备份文件（恢复前将先预览并自动备份现有数据）",
+          properties: ["openFile"],
+          filters: [{ name: "JSON 备份", extensions: ["json"] }],
+        });
+        if (result.canceled || !result.filePaths.length) return { canceled: true };
+        filePath = result.filePaths[0];
+        snapshot = JSON.parse(await fsp.readFile(filePath, "utf8"));
+      }
+      if (!snapshot || typeof snapshot !== "object" || !Array.isArray(snapshot.customers) || !Array.isArray(snapshot.products)) {
+        throw new Error("备份文件格式无效：缺少客户或产品列表。");
+      }
+      const currentSnap = store.exportBackup({ includeKb: true });
+      return {
+        canceled: false,
+        filePath,
+        snapshot,
+        backupCounts: {
+          letterheads: (snapshot.letterheads || []).length,
+          customers: (snapshot.customers || []).length,
+          products: (snapshot.products || []).length,
+          inquiries: (snapshot.inquiries || []).length,
+          documents: (snapshot.documents || snapshot.orders || []).length,
+          packingLists: (snapshot.packingLists || []).length,
+          todos: (snapshot.todos || []).length,
+          kbFiles: (snapshot.kb?.files || []).length,
+        },
+        currentCounts: currentSnap.manifest.counts,
+        excludedSensitive: [
+          "本机 AI API 密钥（safeStorage 加密文件 preferences.json）",
+          "WhatsApp Web 隔离登录会话（persist:etrady-public-whatsapp）",
+        ],
+      };
     },
     restore: async input => {
       let snapshot = input?.snapshot || null;
@@ -1416,8 +1523,11 @@ function handlers() {
         if (result.canceled || !result.filePaths.length) return buildFrontendState();
         snapshot = JSON.parse(await fsp.readFile(result.filePaths[0], "utf8"));
       }
-      store.restoreBackup(snapshot);
-      return buildFrontendState();
+      const restored = store.restoreBackup(snapshot, { keepExistingBackup: true });
+      return {
+        ...buildFrontendState(),
+        preRestoreBackupPath: restored._preRestoreBackupPath || "",
+      };
     },
     pickKbFolder: () => pickAndIndexKb(),
 
@@ -1475,7 +1585,7 @@ async function createWorkspace() {
     minWidth: 1024,
     minHeight: 700,
     show: false,
-    title: "Etrady 外贸智能工作台 · v0.2.0",
+    title: "Etrady 外贸智能工作台 · v0.3.0",
     icon: path.join(__dirname, "../build/icon.png"),
     webPreferences: windowOptions("preload.cjs"),
   });
@@ -1534,6 +1644,7 @@ else {
           renderPdf,
           renderPackingPdf,
           runFileParser,
+          seedFictionalDemoWorkspace,
         });
       }
       app.on("activate", () => {

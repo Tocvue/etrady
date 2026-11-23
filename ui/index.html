@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self';" />
-  <title>Etrady 外贸智能工作台 · v0.2.0</title>
+  <title>Etrady 外贸智能工作台 · v0.3.0</title>
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
@@ -15,7 +15,7 @@
         <div class="brand-logo"><img src="./assets/etrady-logo.png" alt="Etrady" /></div>
         <div class="brand-text">
           <div class="brand-title">Etrady</div>
-          <div class="brand-subtitle">单机智能外贸工作台 · v0.2.0</div>
+          <div class="brand-subtitle">单机智能外贸工作台 · v0.3.0</div>
         </div>
       </div>
 
@@ -135,6 +135,7 @@
               <button type="button" class="btn btn-secondary btn-sm" data-view-jump="packing">📦 独立混装录入</button>
               <button type="button" class="btn btn-outline btn-sm" data-view-jump="customers">＋ 客户档案</button>
               <button type="button" class="btn btn-outline btn-sm" data-view-jump="products">＋ 产品 SKU</button>
+              <button id="dashLoadDemoSuiteBtn" type="button" class="btn btn-outline btn-sm" title="显式载入虚构示例数据以便体验（不会自动写入空白业务库）">🧪 载入虚构演示样本</button>
             </div>
           </div>
 
@@ -560,6 +561,8 @@
             <div class="inquiry-result-col">
               <!-- Customer Deduplication Banner -->
               <div id="inquiryDedupeBox" class="dedupe-box hidden"></div>
+              <!-- Unpaired Multi-model Manual Review Warning Banner -->
+              <div id="inquiryManualReviewBox" class="validation-box has-error hidden"></div>
 
               <!-- Field-by-field Extraction & Source Verification -->
               <div class="card">
@@ -816,6 +819,25 @@
                   <button id="productToggleBatchBindBtn" type="button" class="btn btn-secondary btn-sm">🖼 批量绑定产品图</button>
                   <button id="productNewBtn" type="button" class="btn btn-primary btn-sm">＋ 新增产品 SKU</button>
                 </div>
+              </div>
+
+              <!-- Collapsible CSV Import Preview & Conflict Confirmation Panel -->
+              <div id="csvImportPreviewPanel" class="image-bind-panel hidden">
+                <div class="image-bind-header">
+                  <div>
+                    <strong id="csvPreviewTitle">📥 CSV 导入前预览与冲突核对</strong>
+                    <p id="csvPreviewSummary" class="text-muted"></p>
+                  </div>
+                  <div class="image-bind-controls">
+                    <select id="csvConflictStrategySelect" class="form-select form-select-sm">
+                      <option value="update">重复 SKU：仅更新 CSV 中存在的列（保留原缺列资料）</option>
+                      <option value="skip">重复 SKU：跳过保留原产品</option>
+                    </select>
+                    <button id="csvConfirmImportBtn" type="button" class="btn btn-primary btn-xs">确认导入</button>
+                    <button id="csvCancelImportBtn" type="button" class="btn btn-outline btn-xs">取消</button>
+                  </div>
+                </div>
+                <div id="csvPreviewDetails" style="margin-top:10px;font-size:12px;"></div>
               </div>
 
               <!-- Collapsible Batch Image Binding Panel (Restored Original Etrady image-bind-panel) -->

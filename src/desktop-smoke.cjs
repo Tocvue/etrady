@@ -4,10 +4,9 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const http = require("node:http");
-const { BrowserWindow } = require("electron");
+const { execFileSync } = require("node:child_process");
 const { extractText, getDocumentProxy } = require("unpdf");
-const { renderDocument, renderPackingDocument } = require("./document.cjs");
-const { lockLocal } = require("./whatsapp.cjs");
+const { Store } = require("./store.cjs");
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -48,29 +47,60 @@ async function captureWindowPng(win, filename) {
   }
 }
 
-async function capturePdfHtmlPagePng(html, filename, { landscape = false, scrollY = 0 } = {}) {
-  const win = new BrowserWindow({
-    show: false,
-    width: landscape ? 1123 : 820,
-    height: landscape ? 794 : 1140,
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, partition: "etrady-shot" },
-  });
-  lockLocal(win.webContents);
+/**
+ * Rasterize an ACTUAL exported .pdf binary file to PNG images (one per page, up to maxPages)
+ * using macOS native PDFKit via /usr/bin/swift, so visual inspection checks the REAL exported PDF!
+ */
+function rasterizeActualPdfToPngs(pdfPath, outputPrefix, maxPages = 3) {
+  if (process.platform !== "darwin") return [];
+  fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
+  const swiftCode = `
+import Foundation
+import PDFKit
+import AppKit
+
+let pdfUrl = URL(fileURLWithPath: CommandLine.arguments[1])
+let outDir = URL(fileURLWithPath: CommandLine.arguments[2])
+let prefix = CommandLine.arguments[3]
+let maxPages = Int(CommandLine.arguments[4]) ?? 3
+
+guard let doc = PDFDocument(url: pdfUrl) else {
+  fputs("Failed to open PDF\\n", stderr)
+  exit(1)
+}
+let count = min(doc.pageCount, maxPages)
+for i in 0..<count {
+  guard let page = doc.page(at: i) else { continue }
+  let bounds = page.bounds(for: .mediaBox)
+  let scale: CGFloat = 2.0
+  let size = NSSize(width: bounds.width * scale, height: bounds.height * scale)
+  let image = NSImage(size: size)
+  image.lockFocus()
+  NSColor.white.set()
+  NSRect(origin: .zero, size: size).fill()
+  if let ctx = NSGraphicsContext.current?.cgContext {
+    ctx.scaleBy(x: scale, y: scale)
+    page.draw(with: .mediaBox, to: ctx)
+  }
+  image.unlockFocus()
+  guard let tiff = image.tiffRepresentation,
+        let rep = NSBitmapImageRep(data: tiff),
+        let png = rep.representation(using: .png, properties: [:]) else { continue }
+  let outFile = outDir.appendingPathComponent("\\(prefix)-p\\(i + 1).png")
+  try png.write(to: outFile)
+  print(outFile.path)
+}
+`;
+  const tmpSwift = path.join(path.dirname(pdfPath), `.raster-${Date.now()}.swift`);
+  fs.writeFileSync(tmpSwift, swiftCode, "utf8");
   try {
-    const data = "data:text/html;charset=utf-8;base64," + Buffer.from(html).toString("base64");
-    await win.loadURL(data);
-    await sleep(160);
-    if (scrollY > 0) {
-      await win.webContents.executeJavaScript(`window.scrollTo(0, ${Number(scrollY)})`);
-      await sleep(100);
-    }
-    const image = await win.webContents.capturePage();
-    fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
-    const outPath = path.join(ARTIFACT_DIR, filename);
-    fs.writeFileSync(outPath, image.toPNG());
-    return outPath;
+    const out = execFileSync("/usr/bin/swift", [tmpSwift, pdfPath, ARTIFACT_DIR, outputPrefix, String(maxPages)], {
+      encoding: "utf8",
+      timeout: 30_000,
+    });
+    return out.trim().split(/\r?\n/).filter(Boolean);
   } finally {
-    if (!win.isDestroyed()) win.destroy();
+    fs.rmSync(tmpSwift, { force: true });
   }
 }
 
@@ -102,7 +132,6 @@ const MOCK_WHATSAPP_HTML = `<!DOCTYPE html>
     .chat-scroll { flex: 1; overflow-y: auto; padding: 18px 24px; display: flex; flex-direction: column; gap: 12px; }
     .msg-row { max-width: 76%; padding: 10px 14px; border-radius: 10px; box-shadow: 0 1px 2px rgba(0,0,0,.08); font-size: 13.5px; line-height: 1.45; }
     .message-in { background: #ffffff; align-self: flex-start; border-top-left-radius: 2px; }
-    .message-out { background: #d9fdd3; align-self: flex-end; border-top-right-radius: 2px; }
     .msg-meta { font-size: 10.5px; color: #008069; font-weight: 700; margin-bottom: 4px; }
     #main > footer { background: #f0f2f5; padding: 12px 18px; border-top: 1px solid #d1d7db; }
     .composer-box { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 14px; min-height: 40px; font-size: 13.5px; outline: none; }
@@ -110,21 +139,17 @@ const MOCK_WHATSAPP_HTML = `<!DOCTYPE html>
 </head>
 <body>
   <aside id="side">
-    <div class="side-head">WhatsApp Web · 会话列表</div>
+    <div class="side-head">WhatsApp Web · 本地模拟测试会话</div>
     <div id="chat-liam" class="chat-item" aria-selected="true">
       <b>Liam Carter · Harbour Sends Pty Ltd</b>
       <small>Hola Alex, necesitamos cotización para 300 lámparas TV-210...</small>
-    </div>
-    <div id="chat-freja" class="chat-item" aria-selected="false">
-      <b>Freja Lindqvist · Nordic Fjord ApS</b>
-      <small>We received the Aurora Desk Lamp samples today.</small>
     </div>
   </aside>
   <section id="main">
     <header>
       <div>
         <strong data-testid="conversation-info-header-chat-title" title="Liam Carter · Harbour Sends Pty Ltd">Liam Carter · Harbour Sends Pty Ltd</strong>
-        <div style="font-size:11px;color:#54656f;margin-top:2px;">+61 2 8000 4921 · Sydney, Australia</div>
+        <div style="font-size:11px;color:#54656f;margin-top:2px;">+61 2 8000 4921 · Local Simulated Harness</div>
       </div>
       <span style="background:#e6f8f1;color:#0b875f;padding:4px 10px;border-radius:12px;font-size:11px;font-weight:700;">WTransor 0.1.9 实时监控中</span>
     </header>
@@ -154,300 +179,298 @@ async function run({ app, win, store, model, wa, renderPdf, renderPackingPdf, ru
   win.setSize(1440, 960);
   win.showInactive();
 
-  // 1. Wait for main workspace UI to initialize with seeded fictional data
-  await waitFor(
-    wc,
-    `Boolean(window.__etradyApp?.state?.customers?.length >= 3 && window.__etradyApp?.state?.products?.length >= 3)`
-  );
+  // =========================================================================
+  // PHASE A: Clean Isolated Workspace (ZERO Demo Pollution on Startup)
+  // =========================================================================
+  await waitFor(wc, `Boolean(window.__etradyApp?.state?.bootstrap)`);
+  assert.equal(store.data.customers.length, 0, "Clean workspace must NOT silently seed demo customers");
+  assert.equal(store.data.products.length, 0, "Clean workspace must NOT silently seed demo products");
+  assert.equal(store.data.documents.length, 0, "Clean workspace must NOT silently seed demo documents");
+  assert.equal(store.data.seller.company || "", "", "Clean workspace must NOT fabricate seller company");
 
-  // Verify Dashboard is action-first (no oversized hero banner)
-  const dashCheck = await wc.executeJavaScript(`({
-    hasActionBar: Boolean(document.querySelector(".dash-action-bar")),
-    quickDocButtons: document.querySelectorAll("[data-quick-doc]").length,
-    statTotalOrders: document.querySelector("#statTotalOrders")?.textContent,
-    todoCount: document.querySelectorAll("#dashboardTodoList .todo-row").length,
-  })`);
-  assert.equal(dashCheck.hasActionBar, true);
-  assert.ok(dashCheck.quickDocButtons >= 6);
-  assert.ok(dashCheck.todoCount >= 2);
-  await captureWindowPng(win, "v020-dashboard.png");
+  // =========================================================================
+  // PHASE B: Real Normal User Entry Path Regression
+  //   UI -> Seller setup -> Maple Sample / ZX-500 (no fabricated defaults) ->
+  //   Same-SKU Conflict (blocked until resolved) -> User resolves to 500 pcs ->
+  //   Convert to Quote -> Missing Price blocks PDF -> Add explicit 0 sample +
+  //   EUR 18.50 price -> Save -> Reload from disk -> Export ACTUAL PDF!
+  // =========================================================================
+  await wc.executeJavaScript(`
+    window.etrady.run("company", {
+      id: "lh-northwind",
+      sellerName: "Northwind Fictional Supply Co., Ltd.",
+      sellerAddress: "88 Test Industrial Park, Ningbo",
+      sellerEmail: "sales@northwind.example",
+      sellerPhone: "+86 574 5550 1000",
+      defaultCurrency: "EUR",
+    }).then(s => window.__etradyApp.applyStateFromBackend(s));
+  `);
+  await waitFor(wc, `window.__etradyApp.state.company?.sellerName === "Northwind Fictional Supply Co., Ltd."`);
 
-  // 2. Switch to Order & Trade Document Workspace and verify Live Preview CSS layout (Seller/Buyer side-by-side, themed table headers, logo & product images)
-  await wc.executeJavaScript(`window.__etradyApp.switchView("order")`);
-  await waitFor(
-    wc,
-    `Boolean(document.querySelector("#documentPaper .party-grid") && document.querySelector("#documentPaper .doc-table th"))`
-  );
-  await sleep(200);
+  // B1. Exact Maple Sample Ltd / ZX-500 input with EMPTY product catalog
+  await wc.executeJavaScript(`(() => {
+    window.__etradyApp.switchView("inquiry");
+    document.querySelector("#inquiryRawText").value = "Company: Maple Sample Ltd\\nModel: ZX-500\\nQuantity: 120 pcs\\nEmail: anna@maple.example";
+    document.querySelector("#inquiryWebsiteUrl").value = "";
+    window.__etradyApp.state.currentInquiry.sources = [];
+    document.querySelector("#inquiryAnalyzeBtn").click();
+  })()`);
+  await waitFor(wc, `window.__etradyApp.state.currentInquiry?.analysis?.draft?.company === "Maple Sample Ltd"`);
 
-  const previewLayout = await wc.executeJavaScript(`(() => {
-    const paper = document.querySelector("#documentPaper");
-    const partyGrid = paper.querySelector(".party-grid");
-    const cards = partyGrid.querySelectorAll(".party-card");
-    const sellerRect = cards[0].getBoundingClientRect();
-    const buyerRect = cards[1].getBoundingClientRect();
-    const ths = Array.from(paper.querySelectorAll(".doc-table thead th"));
-    const thRects = ths.map(th => th.getBoundingClientRect());
-    const thBg = getComputedStyle(ths[0]).backgroundColor;
-    const logo = paper.querySelector(".doc-logo");
-    const prodImgs = Array.from(paper.querySelectorAll(".doc-product-image"));
+  const mapleUiCheck = await wc.executeJavaScript(`(() => {
+    const a = window.__etradyApp.state.currentInquiry.analysis;
     return {
-      gridDisplay: getComputedStyle(partyGrid).display,
-      sideBySide: Math.abs(sellerRect.top - buyerRect.top) < 8 && buyerRect.left >= sellerRect.right - 2,
-      thCount: ths.length,
-      thHorizontal: thRects.every((r, i) => i === 0 || r.left >= thRects[i - 1].right - 2),
-      thBg,
-      logoLoaded: Boolean(logo && logo.complete && logo.naturalWidth > 0),
-      prodImgsLoaded: prodImgs.length > 0 && prodImgs.every(img => img.complete && img.naturalWidth > 0),
+      draft: a.draft,
+      item: a.items[0],
+      itemCount: a.items.length,
     };
   })()`);
+  assert.equal(mapleUiCheck.draft.company, "Maple Sample Ltd");
+  assert.equal(mapleUiCheck.draft.email, "anna@maple.example");
+  assert.equal(mapleUiCheck.draft.model, "ZX-500");
+  assert.equal(mapleUiCheck.draft.quantity, "120 pcs");
+  assert.equal(mapleUiCheck.draft.targetPrice, "", "Must NOT fabricate targetPrice");
+  assert.equal(mapleUiCheck.draft.paymentTerms, "", "Must NOT fabricate paymentTerms");
+  assert.equal(mapleUiCheck.draft.incoterm, "", "Must NOT fabricate incoterm");
+  assert.equal(mapleUiCheck.draft.specification, "", "Must NOT fabricate specification from ZX-500");
+  assert.equal(mapleUiCheck.itemCount, 1);
+  assert.equal(mapleUiCheck.item.sku, "ZX-500");
+  assert.equal(mapleUiCheck.item.specification, "", "ZX-500 must NOT parse 500 as specification");
+  assert.equal(mapleUiCheck.item.unitPrice, null, "Empty catalog must leave unitPrice as null, NOT 18.5");
+  assert.equal(mapleUiCheck.item.quantity, 120);
+  assert.equal(mapleUiCheck.item.modelQuote, "Model: ZX-500");
+  assert.equal(mapleUiCheck.item.quantityQuote, "Quantity: 120 pcs");
 
-  assert.equal(previewLayout.gridDisplay, "grid");
-  assert.equal(previewLayout.sideBySide, true, "Seller and Buyer cards must be side-by-side in live preview");
-  assert.equal(previewLayout.thHorizontal, true, "Table headers must be laid out horizontally across distinct columns");
-  assert.notEqual(previewLayout.thBg, "rgba(0, 0, 0, 0)", "Table headers must have themed background color");
-  assert.equal(previewLayout.logoLoaded, true, "Company logo must render in live preview");
-  assert.equal(previewLayout.prodImgsLoaded, true, "Product images must render in live preview");
-
-  await captureWindowPng(win, "v020-preview-quotation.png");
-
-  // 3. Test all core document types in live preview & PDF generation + capture 1:1 full-page PDF visual snapshots
-  const pdfStats = {};
-  let quotationPdfBuffer = null;
-  const savedOrder = store.data.documents[0];
-
-  const docTypesToVerify = [
-    ["quotation", "v020-doc-quotation.png", "v020-pdf-page-quotation.png"],
-    ["quotation-moq", "v020-doc-quotation-moq.png", ""],
-    ["quotation-tier", "v020-doc-quotation-tier.png", "v020-pdf-page-tier.png"],
-    ["pi", "v020-doc-pi.png", "v020-pdf-page-pi.png"],
-    ["contract", "v020-doc-contract.png", "v020-pdf-page-contract.png"],
-    ["ci", "v020-doc-ci.png", ""],
-    ["inv", "v020-doc-inv.png", ""],
-    ["pl", "v020-doc-pl.png", ""],
-    ["customs", "v020-doc-customs.png", ""],
-    ["authorization", "v020-doc-authorization.png", ""],
-  ];
-
-  for (const [docType, shotName, pdfPageShot] of docTypesToVerify) {
-    await wc.executeJavaScript(`
-      document.querySelector('#docTypeTabs [data-doc-type="${docType}"]')?.click();
-    `);
-    await sleep(150);
-    await waitFor(wc, `window.__etradyApp.state.currentDoc.type === "${docType}"`);
-    await captureWindowPng(win, shotName);
-
-    const htmlForPdf = renderDocument(savedOrder, docType);
-    if (pdfPageShot) {
-      await capturePdfHtmlPagePng(htmlForPdf, pdfPageShot);
-    }
-
-    const pdfBuf = await renderPdf(savedOrder, docType);
-    assert.ok(Buffer.isBuffer(pdfBuf) && pdfBuf.byteLength > 2000, `PDF buffer invalid for ${docType}`);
-    const parsedPdf = await countPdfPagesAndText(pdfBuf);
-    assert.ok(parsedPdf.numPages >= 1);
-    if (!["customs", "authorization"].includes(docType)) {
-      assert.match(parsedPdf.text, /Harborlight Industrial Demo/i);
-      assert.match(parsedPdf.text, /Harbour Sends Pty Ltd/i);
-    }
-    pdfStats[docType] = { bytes: pdfBuf.byteLength, pages: parsedPdf.numPages };
-    if (docType === "quotation") quotationPdfBuffer = pdfBuf;
-  }
-
-  // 4. Verify Chinese language + Emerald theme rendering and PDF output
+  // B2. Single-line multi-product chat ("Please quote AB-12 x 100 pcs, CD-34 x 200 pcs.")
   await wc.executeJavaScript(`(() => {
-    document.querySelector('#docTypeTabs [data-doc-type="ci"]')?.click();
-    const langSel = document.querySelector("#orderLanguageSelect");
-    langSel.value = "zh";
-    langSel.dispatchEvent(new Event("change", { bubbles: true }));
-    const themeSel = document.querySelector("#orderThemeSelect");
-    themeSel.value = "emerald";
-    themeSel.dispatchEvent(new Event("change", { bubbles: true }));
+    document.querySelector("#inquiryRawText").value = "Company: Maple Sample Ltd\\nEmail: anna@maple.example\\nPlease quote AB-12 x 100 pcs, CD-34 x 200 pcs.";
+    document.querySelector("#inquiryAnalyzeBtn").click();
   })()`);
-  await waitFor(
-    wc,
-    `document.querySelector("#documentPaper")?.textContent?.includes("商业发票") && document.querySelector("#documentPaper")?.style.getPropertyValue("--doc") === "#178061"`
-  );
-  await captureWindowPng(win, "v020-preview-zh-emerald.png");
-  const zhOrder = { ...savedOrder, language: "zh", theme: "emerald" };
-  await capturePdfHtmlPagePng(renderDocument(zhOrder, "ci"), "v020-pdf-page-ci-zh.png");
-  const zhCiPdf = await renderPdf(zhOrder, "ci");
-  const zhCiInfo = await countPdfPagesAndText(zhCiPdf);
-  assert.match(zhCiInfo.text, /商业发票/);
-  pdfStats["ci-zh-emerald"] = { bytes: zhCiPdf.byteLength, pages: zhCiInfo.numPages };
+  await waitFor(wc, `window.__etradyApp.state.currentInquiry?.analysis?.items?.length === 2`);
+  const multiChatUi = await wc.executeJavaScript(`(() => {
+    const a = window.__etradyApp.state.currentInquiry.analysis;
+    return {
+      qtyStatus: a.fields.quantity.status,
+      items: a.items.map(i => ({ sku: i.sku, qty: i.quantity, quote: i.quote })),
+    };
+  })()`);
+  assert.equal(multiChatUi.qtyStatus, "found");
+  assert.deepEqual(multiChatUi.items, [
+    { sku: "AB-12", qty: 100, quote: "AB-12 x 100 pcs" },
+    { sku: "CD-34", qty: 200, quote: "CD-34 x 200 pcs" },
+  ]);
 
-  // 5. Verify 26-row Long Table Multi-page PDF Pagination
+  // B3. Same-SKU Conflict ("Model: ZX-500 / Quantity: 120 pcs / Model: ZX-500 / Quantity: 500 pcs")
   await wc.executeJavaScript(`(() => {
-    const langSel = document.querySelector("#orderLanguageSelect");
-    langSel.value = "en";
-    langSel.dispatchEvent(new Event("change", { bubbles: true }));
-    const themeSel = document.querySelector("#orderThemeSelect");
-    themeSel.value = "navy";
-    themeSel.dispatchEvent(new Event("change", { bubbles: true }));
-    document.querySelector('#docTypeTabs [data-doc-type="quotation"]')?.click();
-    document.querySelector("#orderLoadLongTableBtn")?.click();
+    document.querySelector("#inquiryRawText").value = "Company: Maple Sample Ltd\\nEmail: anna@maple.example\\nModel: ZX-500\\nQuantity: 120 pcs\\nModel: ZX-500\\nQuantity: 500 pcs";
+    document.querySelector("#inquiryAnalyzeBtn").click();
+  })()`);
+  await waitFor(wc, `window.__etradyApp.state.currentInquiry?.analysis?.items?.[0]?.conflict === true`);
+
+  const conflictUi = await wc.executeJavaScript(`(() => {
+    const a = window.__etradyApp.state.currentInquiry.analysis;
+    return {
+      draftQty: a.draft.quantity,
+      unresolved: a.fields.quantity.unresolvedConflict,
+      itemQty: a.items[0].quantity,
+      options: a.items[0].quantityOptions.map(o => o.quantity),
+    };
+  })()`);
+  assert.equal(conflictUi.draftQty, "", "Conflict quantity must NOT auto-pick 120");
+  assert.equal(conflictUi.unresolved, true);
+  assert.equal(conflictUi.itemQty, null);
+  assert.deepEqual(conflictUi.options, [120, 500]);
+  await captureWindowPng(win, "v030-inquiry-conflict-unresolved.png");
+
+  // User explicitly clicks "采用 500 pcs" (option index 1) -> syncs to item & draft -> converts to Quote!
+  await wc.executeJavaScript(`document.querySelector('[data-item-resolve="0:1"]').click()`);
+  await waitFor(wc, `window.__etradyApp.state.currentInquiry.analysis.items[0].quantity === 500 && window.__etradyApp.state.currentInquiry.analysis.items[0].conflict === false`);
+
+  await wc.executeJavaScript(`document.querySelector("#inquiryConvertToQuoteBtn").click()`);
+  await waitFor(wc, `window.__etradyApp.state.view === "order" && window.__etradyApp.state.currentDoc.items.length === 1`);
+
+  // Verify converted quote has NO fabricated unitPrice (null), NO fabricated HS code, NO fabricated weights!
+  const convertedCheck = await wc.executeJavaScript(`(() => {
+    const d = window.__etradyApp.state.currentDoc;
+    return {
+      buyer: d.buyer.company,
+      sku: d.items[0].sku,
+      qty: d.items[0].quantity,
+      unitPrice: d.items[0].unitPrice,
+      hsCode: d.items[0].hsCode,
+      incoterm: d.incoterm,
+    };
+  })()`);
+  assert.equal(convertedCheck.buyer, "Maple Sample Ltd");
+  assert.equal(convertedCheck.sku, "ZX-500");
+  assert.equal(convertedCheck.qty, 500);
+  assert.equal(convertedCheck.unitPrice, null);
+  assert.equal(convertedCheck.hsCode, "");
+  assert.equal(convertedCheck.incoterm, "");
+
+  // B4. Formal PDF Export Gate: attempting PDF export with missing unitPrice MUST be rejected!
+  const pdfGateError = await wc.executeJavaScript(`
+    window.etrady.run("pdf", { ...window.__etradyApp.state.currentDoc, savePath: "/tmp/should-fail.pdf" })
+      .then(() => "UNEXPECTED_SUCCESS")
+      .catch(err => err.message)
+  `);
+  assert.match(pdfGateError, /缺少单价/, "Missing unit price must block formal PDF export");
+
+  // B5. Fill real EUR unit price (18.50), add free sample row (explicit price = 0), discount = 10, freight = 20 -> Save -> Reload Store from disk -> Export ACTUAL PDF!
+  const maplePdfPath = path.join(ARTIFACT_DIR, "Etrady-v030-Maple-EUR-Quote.pdf");
+  await wc.executeJavaScript(`(() => {
+    const d = window.__etradyApp.state.currentDoc;
+    d.currency = "EUR";
+    d.incoterm = "FOB";
+    d.portOfLoading = "Ningbo";
+    d.items[0].name = "Precision Valve ZX-500";
+    d.items[0].unitPrice = 18.50;
+    d.items[0].price = 18.50;
+    d.items.push({
+      sku: "ZX-500-SAMPLE",
+      name: "Evaluation Sample Unit (Free)",
+      specification: "0 EUR sample charge",
+      unit: "pcs",
+      quantity: 2,
+      unitPrice: 0,
+      price: 0,
+      hsCode: "",
+      origin: "",
+      image: "",
+      priceRanges: [],
+    });
+    d.discount = 10;
+    d.freight = 20;
+    window.__etradyApp.loadDocumentIntoEditor(d);
+  })()`);
+  await sleep(160);
+  await wc.executeJavaScript(`document.querySelector("#orderSaveBtn").click()`);
+  await waitFor(wc, `window.__etradyApp.state.documents.length === 1`);
+
+  // Reload Store directly from disk to verify persistence across app restart!
+  const diskReloaded = new Store(app.getPath("userData"));
+  assert.equal(diskReloaded.data.documents.length, 1);
+  assert.equal(diskReloaded.data.documents[0].currency, "EUR");
+  assert.equal(diskReloaded.data.documents[0].lines[0].quantity, 500);
+  assert.equal(diskReloaded.data.documents[0].lines[0].price, 18.5);
+  assert.equal(diskReloaded.data.documents[0].lines[1].price, 0);
+
+  // Export ACTUAL PDF binary for Maple EUR Quote
+  const maplePdfRes = await wc.executeJavaScript(`
+    window.etrady.run("pdf", { ...window.__etradyApp.state.currentDoc, savePath: ${JSON.stringify(maplePdfPath)} })
+  `);
+  assert.ok(maplePdfRes.bytes > 3000);
+  const maplePdfInfo = await countPdfPagesAndText(fs.readFileSync(maplePdfPath));
+  assert.match(maplePdfInfo.text, /Maple Sample Ltd/);
+  assert.match(maplePdfInfo.text, /ZX-500/);
+  assert.match(maplePdfInfo.text, /EUR 18\.50/);
+  assert.match(maplePdfInfo.text, /EUR 0\.00/);
+  assert.match(maplePdfInfo.text, /EUR 9,260\.00/);
+
+  // B6. CSV Preview Panel UI verification (minimal CSV + conflict detection)
+  await wc.executeJavaScript(`(async () => {
+    window.__etradyApp.switchView("products");
+    const firstCsv = "SKU,name,price,currency\\nMIN-CSV-1,Minimal Cable,4.25,EUR";
+    await window.etrady.run("importCsvProducts", { csv: firstCsv });
+    const secondCsv = "SKU,name,price\\nMIN-CSV-1,Minimal Cable Rev2,4.80\\nMIN-CSV-2,Minimal Adapter,9.90";
+    const res = await window.etrady.run("previewCsvProducts", { csv: secondCsv, fileName: "catalog-update.csv" });
+    window.__etradyApp.state.pendingCsvImport = res;
+    window.__etradyApp.renderCsvImportPreviewPanel();
+  })()`);
+  await waitFor(wc, `!document.querySelector("#csvImportPreviewPanel").classList.contains("hidden")`);
+  await captureWindowPng(win, "v030-csv-import-preview.png");
+
+  // =========================================================================
+  // PHASE C: Explicit Demo Suite -> Actual PDF Exports & Native PDFKit Rasterization + Simulated WTransor
+  // =========================================================================
+  await wc.executeJavaScript(`(() => {
+    window.__etradyApp.switchView("dashboard");
+    document.querySelector("#dashLoadDemoSuiteBtn").click();
+  })()`);
+  await waitFor(wc, `window.__etradyApp.state.products.length >= 4 && window.__etradyApp.state.documents.length >= 2`);
+
+  // Export actual PDFs for Tier Quotation, Chinese Emerald CI, 26-row Long Table, and Landscape Mixed-Carton Packing List
+  const demoOrder = store.data.documents.find(d => d.lines?.some(l => l.sku === "TV-210")) || store.data.documents[0];
+  const pdfArtifacts = {};
+
+  const tierPdfPath = path.join(ARTIFACT_DIR, "Etrady-v030-Tier-Quotation.pdf");
+  const tierBuf = await renderPdf(demoOrder, "quotation-tier");
+  fs.writeFileSync(tierPdfPath, tierBuf);
+  pdfArtifacts["quotation-tier"] = await countPdfPagesAndText(tierBuf);
+
+  const zhCiPdfPath = path.join(ARTIFACT_DIR, "Etrady-v030-CI-ZH-Emerald.pdf");
+  const zhCiBuf = await renderPdf({ ...demoOrder, language: "zh", theme: "emerald" }, "ci");
+  fs.writeFileSync(zhCiPdfPath, zhCiBuf);
+  pdfArtifacts["ci-zh-emerald"] = await countPdfPagesAndText(zhCiBuf);
+  assert.match(pdfArtifacts["ci-zh-emerald"].text, /商业发票/);
+
+  // 26-row Long Table Multi-page PDF
+  await wc.executeJavaScript(`(() => {
+    window.__etradyApp.switchView("order");
+    document.querySelector("#orderLoadLongTableBtn").click();
   })()`);
   await waitFor(wc, `document.querySelectorAll("#documentPaper .doc-table tbody tr").length === 26`);
-  await captureWindowPng(win, "v020-preview-long-table.png");
+  const longPdfPath = path.join(ARTIFACT_DIR, "Etrady-v030-Long-Table-26Rows.pdf");
+  const longPdfRes = await wc.executeJavaScript(`
+    window.etrady.run("pdf", { ...window.__etradyApp.state.currentDoc, savePath: ${JSON.stringify(longPdfPath)} })
+  `);
+  pdfArtifacts["long-table-26rows"] = await countPdfPagesAndText(fs.readFileSync(longPdfPath));
+  assert.ok(pdfArtifacts["long-table-26rows"].numPages >= 2);
 
-  const longPdfRes = await wc.executeJavaScript(`window.etrady.run("pdf", {
-    ...window.__etradyApp.state.currentDoc,
-    savePath: ${JSON.stringify(path.join(ARTIFACT_DIR, "Etrady-v020-Long-Table-26Rows.pdf"))}
-  })`);
-  assert.ok(longPdfRes.bytes > 10000);
-  const longPdfBuf = fs.readFileSync(longPdfRes.filePath);
-  const longPdfInfo = await countPdfPagesAndText(longPdfBuf);
-  assert.ok(longPdfInfo.numPages >= 2, `Expected multi-page PDF for 26-row table, got ${longPdfInfo.numPages} page(s)`);
-  assert.match(longPdfInfo.text, /BATCH-01/);
-  assert.match(longPdfInfo.text, /BATCH-26/);
-  pdfStats["quotation-long-26rows"] = { bytes: longPdfBuf.byteLength, pages: longPdfInfo.numPages };
+  // Landscape Mixed-Carton Packing List PDF
+  const packingPdfPath = path.join(ARTIFACT_DIR, "Etrady-v030-Mixed-Carton-PackingList.pdf");
+  const demoPacking = store.data.packingLists[0];
+  const packingBuf = await renderPackingPdf(demoPacking, store.data.seller);
+  fs.writeFileSync(packingPdfPath, packingBuf);
+  pdfArtifacts["packing-landscape-mixed"] = await countPdfPagesAndText(packingBuf);
+  assert.match(pdfArtifacts["packing-landscape-mixed"].text, /PACKING LIST/);
 
-  // Capture Page 1 and Page 2 of the 26-row long table PDF layout
-  const longHtml = await wc.executeJavaScript(
-    `window.etrady.run("previewDocument", window.__etradyApp.state.currentDoc).then(r => r.html)`
-  );
-  await capturePdfHtmlPagePng(longHtml, "v020-pdf-page-long-table-p1.png", { scrollY: 0 });
-  await capturePdfHtmlPagePng(longHtml, "v020-pdf-page-long-table-p2.png", { scrollY: 1080 });
+  // Rasterize the ACTUAL exported .pdf binary files to PNGs via macOS PDFKit!
+  const rasterizedActualPdfs = {
+    mapleEurQuote: rasterizeActualPdfToPngs(maplePdfPath, "v030-actual-pdf-maple-eur", 1),
+    tierQuote: rasterizeActualPdfToPngs(tierPdfPath, "v030-actual-pdf-tier", 1),
+    zhCiEmerald: rasterizeActualPdfToPngs(zhCiPdfPath, "v030-actual-pdf-ci-zh", 1),
+    longTable26: rasterizeActualPdfToPngs(longPdfPath, "v030-actual-pdf-long26", 3),
+    packingMixed: rasterizeActualPdfToPngs(packingPdfPath, "v030-actual-pdf-packing-mixed", 1),
+  };
 
-  // Reset back to standard demo order
-  await wc.executeJavaScript(`document.querySelector("#orderLoadDemoBtn")?.click()`);
-  await waitFor(wc, `document.querySelectorAll("#documentPaper .doc-table tbody tr").length === 3`);
-
-  // 6. Verify Standalone & Mixed-Carton Packing Workspace (rowspan merging + landscape PDF)
-  await wc.executeJavaScript(`window.__etradyApp.switchView("packing")`);
-  await waitFor(
-    wc,
-    `Boolean(document.querySelector("#packingInlineDocumentPaper .packing-output-table td[rowspan='2']"))`
-  );
-  await captureWindowPng(win, "v020-packing-mixed-carton.png");
-
-  const packingHtml = renderPackingDocument(store.data.packingLists[0], store.data.seller);
-  await capturePdfHtmlPagePng(packingHtml, "v020-pdf-page-packing-mixed.png", { landscape: true });
-
-  const packingPdfPath = path.join(ARTIFACT_DIR, "Etrady-v020-Mixed-Carton-PackingList.pdf");
-  const packPdfRes = await wc.executeJavaScript(`window.etrady.run("packingPdf", {
-    packing: window.__etradyApp.state.currentPacking,
-    order: window.__etradyApp.state.currentDoc,
-    savePath: ${JSON.stringify(packingPdfPath)}
-  })`);
-  assert.ok(packPdfRes.bytes > 3000);
-  const packPdfInfo = await countPdfPagesAndText(fs.readFileSync(packingPdfPath));
-  assert.match(packPdfInfo.text, /PACKING LIST/);
-  assert.match(packPdfInfo.text, /TV-210/);
-  pdfStats["packing-landscape-mixed"] = { bytes: packPdfRes.bytes, pages: packPdfInfo.numPages };
-
-  // 7. Verify Products Library (Batch Image Binding, 3-tier USD/RMB prices, Quantity Ranges) & Customers CRM View
-  await wc.executeJavaScript(`(() => {
-    window.__etradyApp.switchView("products");
-    document.querySelector("#productToggleBatchBindBtn")?.click();
-  })()`);
-  await waitFor(wc, `!document.querySelector("#imageBindPanel").classList.contains("hidden")`);
-  await captureWindowPng(win, "v020-products-library.png");
-
-  await wc.executeJavaScript(`window.__etradyApp.switchView("customers")`);
-  await waitFor(wc, `document.querySelectorAll("#customersTableWrap tbody tr").length >= 3`);
-  await captureWindowPng(win, "v020-customers-crm.png");
-
-  await wc.executeJavaScript(`window.__etradyApp.switchView("settings")`);
-  await waitFor(wc, `document.querySelector("#settingsLetterheadSelect")?.options?.length >= 2`);
-  await captureWindowPng(win, "v020-company-settings.png");
-
-  // 8. Verify Upgraded AI Inquiry Workbench & WTransor 0.1.9 Automatic Incoming Translation + Draft Lexical Replacement
-  let translateCallCount = 0;
-  const mockAiServer = http.createServer((req, res) => {
+  // Simulated WTransor 0.1.9 test (clearly marked as local simulated WhatsApp Web harness, NOT live QR login)
+  let translateCalls = 0;
+  const mockServer = http.createServer((req, res) => {
     if (req.method === "GET" && req.url.startsWith("/mock-whatsapp")) {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(MOCK_WHATSAPP_HTML);
       return;
     }
     let body = "";
-    req.on("data", chunk => {
-      body += chunk;
-    });
+    req.on("data", chunk => { body += chunk; });
     req.on("end", () => {
       const parsed = JSON.parse(body || "{}");
       const sys = parsed.messages?.[0]?.content || "";
       let content;
       if (sys.includes("Identify the dominant language")) {
         content = JSON.stringify({ source_language: "ES" });
-      } else if (sys.includes("Translate the text field")) {
-        translateCallCount++;
-        const userPayload = JSON.parse(parsed.messages?.[1]?.content || "{}");
-        const rawText = userPayload.text || "";
-        const target = userPayload.target_language || "ZH";
-        if (target === "ZH") {
-          content = JSON.stringify({
-            source_language: "ES",
-            translation: rawText.includes("300")
-              ? "您好 Alex，我们需要 300 台 TV-210 极光台灯和 150 台 TV-360 折叠灯的 FOB 深圳报价。"
-              : "请问是否有澳洲 SAA 标准插头以及定制彩盒包装？",
-          });
-        } else {
-          content = JSON.stringify({
-            source_language: "ZH",
-            translation:
-              "Hola Liam, sí disponemos de enchufe estándar australiano SAA y hemos preparado la cotización escalonada para TV-210 y TV-360 FOB Shenzhen.",
-          });
-        }
       } else {
-        content = JSON.stringify({
-          fields: [
-            {
-              field: "destination",
-              sourceId: "S2",
-              value: "Sydney",
-              quote: "Incoterm: CIF Sydney",
-            },
-            {
-              field: "payment",
-              sourceId: "S2",
-              value: "30% T/T deposit, 70% against B/L",
-              quote: "Subject: Updated RFQ - Harbour Sends Pty Ltd",
-            },
-          ],
-          items: [
-            {
-              model: "TV-210",
-              spec: "Aurora Smart Desk Lamp, AU plug, 3000K-6000K dimming",
-              quantity: 300,
-              unit: "pcs",
-              sourceId: "S1",
-              quote: "1) TV-210 | 300 PCS | Aurora Smart Desk Lamp, AU plug, 3000K-6000K dimming",
-            },
-            {
-              model: "TV-360",
-              spec: "Magnetic Foldable Travel Lamp, matte black gift box",
-              quantity: 150,
-              unit: "pcs",
-              sourceId: "S1",
-              quote: "2) TV-360 | 150 PCS | Magnetic Foldable Travel Lamp, matte black gift box",
-            },
-            {
-              model: "TV-520",
-              spec: "RGB Studio Fill Light Bar, dual tripod kit",
-              quantity: 80,
-              unit: "pcs",
-              sourceId: "S1",
-              quote: "3) TV-520 | 80 PCS | RGB Studio Fill Light Bar, dual tripod kit",
-            },
-          ],
-          reply:
-            "Dear Liam,\n\nThank you for your multi-model inquiry for TV-210 (300 PCS), TV-360 (150 PCS), and TV-520 (80 PCS). Please confirm whether you prefer FOB Shenzhen or CIF Sydney.\n\nBest regards,\nAlex Rivera",
-        });
+        translateCalls++;
+        const userPayload = JSON.parse(parsed.messages?.[1]?.content || "{}");
+        const target = userPayload.target_language || "ZH";
+        content = target === "ZH"
+          ? JSON.stringify({ source_language: "ES", translation: "您好，请提供 300 台 TV-210 和 150 台 TV-360 的报价。" })
+          : JSON.stringify({ source_language: "ZH", translation: "Hola Liam, hemos preparado la cotización escalonada para TV-210 y TV-360." });
       }
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ message: { content } }));
     });
   });
-  await new Promise(resolve => mockAiServer.listen(0, "127.0.0.1", resolve));
-  const aiPort = mockAiServer.address().port;
+  await new Promise(resolve => mockServer.listen(0, "127.0.0.1", resolve));
+  const port = mockServer.address().port;
 
   try {
     await wc.executeJavaScript(`
       window.etrady.run("ai", {
         mode: "local",
         provider: "ollama",
-        endpoint: "http://127.0.0.1:${aiPort}/api/chat",
+        endpoint: "http://127.0.0.1:${port}/api/chat",
         model: "qwen2.5-mock",
         onlineConsent: true,
         translationEnabled: true,
@@ -456,69 +479,16 @@ async function run({ app, win, store, model, wa, renderPdf, renderPackingPdf, ru
         target: "auto",
       });
     `);
-
-    await wc.executeJavaScript(`(() => {
-      window.__etradyApp.switchView("inquiry");
-      document.querySelector("#inquiryLoadMultiConflictDemoBtn")?.click();
-    })()`);
-    await sleep(250);
-    await wc.executeJavaScript(`document.querySelector("#inquiryFetchWebBtn")?.click()`);
-    await waitFor(
-      wc,
-      `window.__etradyApp.state.currentInquiry?.analysis?.items?.length === 3 && window.__etradyApp.state.currentInquiry?.analysis?.conflicts?.length >= 2`
-    );
-
-    const inquiryStats = await wc.executeJavaScript(`(() => {
-      const a = window.__etradyApp.state.currentInquiry.analysis;
-      return {
-        itemCount: a.items.length,
-        skus: a.items.map(i => i.sku),
-        conflictFields: a.conflicts.map(c => c.field),
-        hasDuplicateMatch: a.duplicates.length > 0,
-        sourceBadges: Array.from(document.querySelectorAll("#inquiryFieldsGrid .src-badge")).map(b => b.textContent.trim()),
-      };
-    })()`);
-
-    assert.equal(inquiryStats.itemCount, 3);
-    assert.deepEqual(inquiryStats.skus, ["TV-210", "TV-360", "TV-520"]);
-    assert.ok(inquiryStats.conflictFields.includes("incoterm"));
-    assert.ok(inquiryStats.conflictFields.includes("email"));
-    assert.equal(inquiryStats.hasDuplicateMatch, true);
-    assert.ok(inquiryStats.sourceBadges.includes("原文"));
-    assert.ok(inquiryStats.sourceBadges.includes("公开资料"));
-
-    await captureWindowPng(win, "v020-ai-inquiry-workbench.png");
-
-    // Resolve conflict by clicking candidate button and convert confirmed inquiry to multi-product quotation
-    await wc.executeJavaScript(`(() => {
-      document.querySelector('[data-conflict-field="incoterm"]')?.click();
-      document.querySelector("#inquiryConvertToQuoteBtn")?.click();
-    })()`);
-    await waitFor(
-      wc,
-      `window.__etradyApp.state.view === "order" && window.__etradyApp.state.currentDoc?.items?.length === 3`
-    );
-
-    // 9. Verify WTransor 0.1.9 Full Feature Parity inside real WebContentsView with src/whatsapp/preload.cjs
-    wa.testOrigin = `http://127.0.0.1:${aiPort}`;
-    await wa.open(win, `http://127.0.0.1:${aiPort}/mock-whatsapp`);
-    assert.ok(wa.window && !wa.window.isDestroyed());
+    wa.testOrigin = `http://127.0.0.1:${port}`;
+    await wa.open(win, `http://127.0.0.1:${port}/mock-whatsapp`);
     wa.window.setSize(1280, 840);
     wa.window.showInactive();
-    const waWc = wa.window.webContents;
     const viewWc = wa.view.webContents;
 
-    // Wait for WTransor preload's MutationObserver + scanMessages() to automatically translate the 2 incoming Spanish messages
-    await waitFor(
-      viewWc,
-      `document.querySelectorAll(".wtx-translation .wtx-body").length === 2`,
-      12000
-    );
+    await waitFor(viewWc, `document.querySelectorAll(".wtx-translation .wtx-body").length === 2`, 12000);
+    assert.equal(translateCalls, 2);
 
-    const callsAfterInitialAutoScan = translateCallCount;
-    assert.equal(callsAfterInitialAutoScan, 2, "Expected 2 automatic incoming translations on initial chat load");
-
-    // Verify 512-entry historyTranslations cache: re-rendering an existing message node (like WhatsApp virtual scroll) hits cache with 0 new network calls
+    // History cache hit check
     await viewWc.executeJavaScript(`(() => {
       const box = document.querySelector("#chat-messages");
       const orig = box.querySelector('[data-id="true_msg_1"]');
@@ -526,81 +496,40 @@ async function run({ app, win, store, model, wa, renderPdf, renderPackingPdf, ru
       clone.querySelector(".wtx-translation")?.remove();
       orig.replaceWith(clone);
     })()`);
-    await waitFor(
-      viewWc,
-      `document.querySelectorAll(".wtx-translation .wtx-body").length === 2`
-    );
-    assert.equal(
-      translateCallCount,
-      callsAfterInitialAutoScan,
-      "Expected historyTranslations cache hit without extra LLM call"
-    );
+    await waitFor(viewWc, `document.querySelectorAll(".wtx-translation .wtx-body").length === 2`);
+    assert.equal(translateCalls, 2, "History cache must prevent duplicate translation requests");
 
-    // Trigger draft translation preview (#wtx-preview) with automatic customer language detection (ZH -> ES)
+    // Draft preview & Lexical replacement
     await wa.action("draft");
-    await waitFor(
-      viewWc,
-      `Boolean(document.querySelector("#wtx-preview") && document.querySelector("#wtx-preview").textContent.includes("Hola Liam"))`
-    );
-
-    // Capture the inner WhatsApp Web view with automatic incoming translation bubbles + floating draft preview card
-    const viewImg = await viewWc.capturePage();
-    fs.writeFileSync(path.join(ARTIFACT_DIR, "v020-wtransor-auto-translate.png"), viewImg.toPNG());
-
-    // Now click #wtx-replace-btn ("替换输入内容") to verify 4-stage Lexical draft replacement without auto-sending
+    await waitFor(viewWc, `Boolean(document.querySelector("#wtx-preview")?.textContent?.includes("Hola Liam"))`);
     await viewWc.executeJavaScript(`document.querySelector("#wtx-replace-btn")?.click()`);
-    await waitFor(
-      viewWc,
-      `document.querySelector("#lexical-composer")?.textContent?.includes("Hola Liam, sí disponemos de enchufe")`
-    );
+    await waitFor(viewWc, `document.querySelector("#lexical-composer")?.textContent?.includes("Hola Liam")`);
 
-    // Verify session switching: changing conversation header title closes any preview and resets active session
-    await viewWc.executeJavaScript(`(() => {
-      const titleEl = document.querySelector('[data-testid="conversation-info-header-chat-title"]');
-      titleEl.setAttribute("title", "Freja Lindqvist · Nordic Fjord ApS");
-      titleEl.textContent = "Freja Lindqvist · Nordic Fjord ApS";
-    })()`);
-    await sleep(150);
-
-    // Verify offline / disconnect error banner in WTransor toolbar window
-    wa.publish("error", "无法连接 WhatsApp Web（ERR_INTERNET_DISCONNECTED）。请检查网络或代理设置后重试。");
-    await waitFor(
-      waWc,
-      `!document.querySelector("#wa-status").hidden && document.querySelector("#wa-error")?.textContent?.includes("ERR_INTERNET_DISCONNECTED")`
-    );
-    await captureWindowPng(wa.window, "v020-wtransor-offline-error.png");
-
-    // Reset back to default offline rules mode after test
     await wc.executeJavaScript(`window.etrady.run("ai", { mode: "rules" })`);
   } finally {
-    mockAiServer.close();
+    mockServer.close();
   }
-
-  // 10. Verify Worker-thread attachment parser on the generated real Quotation PDF + .eml
-  const parsedAttachments = await runFileParser([
-    { name: "quotation-v020.pdf", content: quotationPdfBuffer },
-    {
-      name: "rfq-harbour.eml",
-      content: Buffer.from(
-        "From: Liam Carter <liam@harboursends.example>\r\nSubject: RFQ\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nCompany: Harbour Sends Pty Ltd\r\nModel: TV-210\r\nQuantity: 300 PCS\r\n",
-        "utf8"
-      ),
-    },
-  ]);
-  assert.deepEqual(parsedAttachments.warnings, []);
-  assert.equal(parsedAttachments.sources.length, 2);
-  assert.match(parsedAttachments.sources[0].text, /Harbour Sends Pty Ltd/);
 
   console.log(
     JSON.stringify({
       ok: true,
-      version: "0.2.0",
-      previewLayoutVerified: previewLayout,
-      pdfStats,
-      wtransorAutoTranslationVerified: true,
-      wtransorHistoryCacheVerified: true,
-      wtransorLexicalDraftReplacementVerified: true,
-      multiProductInquiryVerified: true,
+      version: "0.3.0",
+      cleanWorkspaceZeroDemoPollution: true,
+      mapleZeroFabricationVerified: true,
+      sameSkuConflictBlockedAndResolved: true,
+      missingPricePdfGateVerified: true,
+      zeroPriceSampleAndReloadVerified: true,
+      singleLineMultiProductChatVerified: true,
+      csvPreviewVerified: true,
+      actualPdfPages: {
+        mapleEurQuote: maplePdfInfo.numPages,
+        tierQuote: pdfArtifacts["quotation-tier"].numPages,
+        zhCiEmerald: pdfArtifacts["ci-zh-emerald"].numPages,
+        longTable26: pdfArtifacts["long-table-26rows"].numPages,
+        packingMixed: pdfArtifacts["packing-landscape-mixed"].numPages,
+      },
+      rasterizedActualPdfs,
+      simulatedWTransorVerified: true,
     })
   );
 

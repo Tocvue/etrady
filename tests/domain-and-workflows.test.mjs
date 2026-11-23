@@ -644,7 +644,7 @@ test("v0.2.0 Original Etrady feature parity: 10 doc types, 20 themes, 8 language
 
   // 5. JSON backup & restore
   const backupSnap = store.exportBackup();
-  assert.equal(backupSnap.version, "0.2.0");
+  assert.equal(backupSnap.version, "0.3.0");
   assert.equal(backupSnap.products.length, 2);
   const tempDir2 = fs.mkdtempSync(path.join(os.tmpdir(), "etrady-v020-restore-"));
   const store2 = new Store(tempDir2);
@@ -704,4 +704,267 @@ test("v0.2.0 Multi-product AI inquiry extraction with conflict detection and WTr
   assert.equal(ruLang, "RU");
   const zhLang = await model.detectLanguage("您好，请提供极光台灯的阶梯报价");
   assert.equal(zhLang, "ZH");
+});
+
+
+test("v0.3.0 Regression 1-3: zero fabricated defaults, 0 vs null PDF gate, ZX-500 spec fix, same-SKU conflict vs legitimate multi-row, and single-line multi-product chat", () => {
+  const { renderDocument } = require("../src/document.cjs");
+
+  // 1. Exact Maple Sample Ltd / ZX-500 input with empty catalog -> zero fabricated fields, spec is "" (not "500")
+  const mapleRes = locallyExtract(
+    [{
+      kind: "text",
+      label: "询盘原文",
+      text: "Company: Maple Sample Ltd\nModel: ZX-500\nQuantity: 120 pcs\nEmail: anna@maple.example",
+    }],
+    [],
+    []
+  );
+  assert.equal(mapleRes.fields.company, "Maple Sample Ltd");
+  assert.equal(mapleRes.fields.model, "ZX-500");
+  assert.equal(mapleRes.fields.quantity, "120 pcs");
+  assert.equal(mapleRes.fields.email, "anna@maple.example");
+  assert.equal(mapleRes.fields.targetPrice, "");
+  assert.equal(mapleRes.fields.payment, "");
+  assert.equal(mapleRes.fields.incoterm, "");
+  assert.equal(mapleRes.fields.spec, "");
+  assert.equal(mapleRes.items.length, 1);
+  assert.equal(mapleRes.items[0].model, "ZX-500");
+  assert.equal(mapleRes.items[0].quantity, 120);
+  assert.equal(mapleRes.items[0].spec, "");
+  assert.equal(mapleRes.items[0].modelQuote, "Model: ZX-500");
+  assert.equal(mapleRes.items[0].quantityQuote, "Quantity: 120 pcs");
+
+  // 2. Explicit 0 vs null (missing price) & formal PDF export gate
+  const baseOrder = {
+    seller: { company: "Maple Export Test Co." },
+    buyer: { company: "Maple Sample Ltd" },
+    date: "2026-11-23",
+    currency: "USD",
+    language: "en",
+    theme: "navy",
+  };
+  const orderMissingPrice = domain.normalizeDoc({
+    ...baseOrder,
+    lines: [{ sku: "ZX-500", name: "Widget", quantity: 120, price: null }],
+  });
+  orderMissingPrice.seller = baseOrder.seller;
+  orderMissingPrice.buyer = baseOrder.buyer;
+  assert.equal(orderMissingPrice.lines[0].price, null);
+  assert.ok(domain.exportIssues(orderMissingPrice, "quotation").some(e => e.includes("缺少单价")));
+  assert.doesNotMatch(renderDocument(orderMissingPrice, "quotation"), /USD 0\.00/);
+
+  const orderZeroSample = domain.normalizeDoc({
+    ...baseOrder,
+    lines: [{ sku: "ZX-500", name: "Free Sample", quantity: 2, price: 0 }],
+  });
+  orderZeroSample.seller = baseOrder.seller;
+  orderZeroSample.buyer = baseOrder.buyer;
+  assert.equal(orderZeroSample.lines[0].price, 0);
+  assert.deepEqual(domain.exportIssues(orderZeroSample, "quotation"), []);
+  assert.match(renderDocument(orderZeroSample, "quotation"), /USD 0\.00/);
+
+  // 3. Same-SKU quantity conflict (120 pcs vs 500 pcs) -> MUST preserve conflict, NOT auto-pick 120
+  const conflictRes = locallyExtract(
+    [{
+      kind: "text",
+      label: "冲突来源",
+      text: "Model: ZX-500\nQuantity: 120 pcs\nModel: ZX-500\nQuantity: 500 pcs",
+    }],
+    [],
+    []
+  );
+  assert.equal(conflictRes.groups.quantity.status, "conflict");
+  assert.equal(conflictRes.fields.quantity, "");
+  assert.equal(conflictRes.items.length, 1);
+  assert.equal(conflictRes.items[0].conflict, true);
+  assert.equal(conflictRes.items[0].quantity, null);
+  assert.equal(conflictRes.items[0].quantityOptions.length, 2);
+  assert.deepEqual(conflictRes.items[0].quantityOptions.map(o => o.quantity), [120, 500]);
+  assert.equal(conflictRes.items[0].quantityOptions[0].quantityQuote, "Quantity: 120 pcs");
+  assert.equal(conflictRes.items[0].quantityOptions[1].quantityQuote, "Quantity: 500 pcs");
+
+  // 4. Legitimate multi-row same-SKU with distinct specifications -> MUST preserve BOTH rows without false conflict
+  const multiSpecRes = locallyExtract(
+    [{
+      kind: "text",
+      label: "分行询盘",
+      text: "ZX-500 | 120 pcs | EU plug, warm white\nZX-500 | 500 pcs | US plug, cool white",
+    }],
+    [],
+    []
+  );
+  assert.equal(multiSpecRes.items.length, 2);
+  assert.equal(multiSpecRes.items[0].conflict, undefined);
+  assert.equal(multiSpecRes.items[0].quantity, 120);
+  assert.equal(multiSpecRes.items[0].spec, "EU plug, warm white");
+  assert.equal(multiSpecRes.items[1].quantity, 500);
+  assert.equal(multiSpecRes.items[1].spec, "US plug, cool white");
+
+  // 5. Single-line multi-product chat ("Please quote AB-12 x 100 pcs, CD-34 x 200 pcs.")
+  const singleLineRes = locallyExtract(
+    [{
+      kind: "whatsapp",
+      label: "WhatsApp 聊天",
+      text: "Please quote AB-12 x 100 pcs, CD-34 x 200 pcs.",
+    }],
+    [],
+    []
+  );
+  assert.equal(singleLineRes.items.length, 2);
+  assert.equal(singleLineRes.groups.quantity.status, "found");
+  assert.equal(singleLineRes.items[0].model, "AB-12");
+  assert.equal(singleLineRes.items[0].quantity, 100);
+  assert.equal(singleLineRes.items[0].quote, "AB-12 x 100 pcs");
+  assert.equal(singleLineRes.items[1].model, "CD-34");
+  assert.equal(singleLineRes.items[1].quantity, 200);
+  assert.equal(singleLineRes.items[1].quote, "CD-34 x 200 pcs");
+
+  // 6. Ambiguous multi-model single line -> manualReview warning, never silently paired
+  const ambiguousRes = locallyExtract(
+    [{
+      kind: "text",
+      label: "模糊消息",
+      text: "Please quote AB-12 and CD-34 for 100 pcs and 200 pcs.",
+    }],
+    [],
+    []
+  );
+  assert.equal(ambiguousRes.manualReview.length, 1);
+  assert.equal(ambiguousRes.items.length, 0);
+});
+
+test("v0.3.0 Regression 4-5: minimal CSV import without fabricated origin/carton, non-destructive update, atomic rollback, and full backup/restore with KB + pre-restore safety backup", () => {
+  const tempDir1 = fs.mkdtempSync(path.join(os.tmpdir(), "etrady-v030-csv-bk-1-"));
+  const store1 = new Store(tempDir1);
+
+  // 1. Minimal CSV (SKU,name,price,currency) MUST NOT fill origin="China" or unitsPerCarton=1
+  const minimalCsv = "SKU,name,price,currency\nMIN-01,Minimal Sensor,12.50,EUR\nMIN-02,Free Demo Unit,0,USD";
+  const prev1 = store1.previewCsvProducts(minimalCsv);
+  assert.equal(prev1.ok, true);
+  assert.equal(prev1.toCreate.length, 2);
+  assert.equal(prev1.conflicts.length, 0);
+  const res1 = store1.importCsvProducts(minimalCsv);
+  assert.equal(res1.imported, 2);
+  const pMin1 = store1.data.products.find(p => p.sku === "MIN-01");
+  const pMin2 = store1.data.products.find(p => p.sku === "MIN-02");
+  assert.equal(pMin1.origin, "");
+  assert.equal(pMin1.unitsPerCarton, null);
+  assert.equal(pMin1.currency, "EUR");
+  assert.equal(pMin1.price, 12.5);
+  assert.equal(pMin2.price, 0);
+
+  // 2. Existing rich SKU updated by minimal CSV MUST NOT overwrite absent columns
+  store1.putEntity("products", {
+    sku: "RICH-900",
+    name: "Original Rich Product",
+    spec: "IP67 Aluminum",
+    price: 40,
+    currency: "USD",
+    origin: "Germany",
+    hs: "8504.40.99",
+    unitsPerCarton: 12,
+    netKg: 0.5,
+    grossKg: 0.6,
+    image: "data:image/svg+xml;utf8,<svg/>",
+  });
+  const updateCsv = "SKU,name,price\nRICH-900,Updated Rich Product,45.50";
+  const prev2 = store1.previewCsvProducts(updateCsv);
+  assert.equal(prev2.conflicts.length, 1);
+  assert.ok(prev2.conflicts[0].preservedMissingFields.includes("origin"));
+  assert.ok(prev2.conflicts[0].preservedMissingFields.includes("unitsPerCarton"));
+
+  // Skip conflict strategy keeps original intact
+  const skipRes = store1.importCsvProducts(updateCsv, { conflictStrategy: "skip" });
+  assert.equal(skipRes.skipped, 1);
+  assert.equal(store1.data.products.find(p => p.sku === "RICH-900").name, "Original Rich Product");
+
+  // Update strategy updates present columns ONLY and preserves absent columns
+  const updRes = store1.importCsvProducts(updateCsv, { conflictStrategy: "update" });
+  assert.equal(updRes.updated, 1);
+  const afterRich = store1.data.products.find(p => p.sku === "RICH-900");
+  assert.equal(afterRich.name, "Updated Rich Product");
+  assert.equal(afterRich.price, 45.5);
+  assert.equal(afterRich.origin, "Germany");
+  assert.equal(afterRich.hs, "8504.40.99");
+  assert.equal(afterRich.unitsPerCarton, 12);
+  assert.equal(afterRich.image, "data:image/svg+xml;utf8,<svg/>");
+
+  // 3. Atomic failure: invalid row in CSV causes zero partial writes
+  const countBeforeBad = store1.data.products.length;
+  const badCsv = "SKU,name,price,currency\nGOOD-NEW-1,Good Row,10,USD\nBAD-ROW-2,Bad Row,not-a-number,USD";
+  assert.throws(() => store1.importCsvProducts(badCsv), /未写入任何数据/);
+  assert.equal(store1.data.products.length, countBeforeBad);
+  assert.equal(store1.data.products.some(p => p.sku === "GOOD-NEW-1"), false);
+
+  // 4. Complete backup & restore verification (letterheads, profile, customers, products+images, inquiries, documents, packingLists, todos, AND kb + automatic pre-restore backup)
+  store1.saveSeller({ id: "lh-1", company: "Alpha Fictional Export Co.", bank: "Demo Bank", account: "111-222", currency: "EUR" });
+  store1.saveSeller({ id: "lh-2", company: "Beta Fictional HK Ltd", bank: "HK Demo Bank", account: "333-444", currency: "USD" });
+  store1.saveProfile({ name: "Jordan Tester", title: "Sales Lead", email: "jordan@alpha.example" });
+  const c1 = store1.putEntity("customers", { company: "Maple Sample Ltd", email: "anna@maple.example", country: "Canada" });
+  const inq1 = store1.saveInquiry({
+    confirm: true,
+    customerMode: "existing",
+    customerId: c1.id,
+    fields: { company: "Maple Sample Ltd", model: "RICH-900", quantity: "120 pcs" },
+    items: [{ model: "RICH-900", quantity: 120, unit: "pcs", modelQuote: "Model: RICH-900", quantityQuote: "Quantity: 120 pcs" }],
+    sources: [{ kind: "text", label: "S1", text: "Model: RICH-900\nQuantity: 120 pcs" }],
+  });
+  const doc1 = store1.saveDocument({
+    customerId: c1.id,
+    inquiryId: inq1.id,
+    date: "2026-11-23",
+    currency: "USD",
+    lines: [{ ...afterRich, productId: afterRich.id, quantity: 120, price: 45.5 }],
+  });
+  store1.savePacking({
+    orderId: doc1.id,
+    number: "PL-TEST-01",
+    date: "2026-11-23",
+    shipTo: "Maple Sample Ltd",
+    groups: [{
+      cartonCount: 10,
+      length: 50,
+      width: 40,
+      height: 30,
+      netPerCarton: 8,
+      grossPerCarton: 9,
+      items: [{ sku: "RICH-900", description: "Updated Rich Product", qtyPerCarton: 12, unitNetWeight: 0.6667 }],
+    }],
+  });
+  store1.saveTodos([{ id: "td-1", text: "Follow up Maple Sample", dueDate: "2026-12-01", done: false }]);
+  store1.saveKb({
+    dir: "/tmp/demo-kb",
+    files: [{ path: "/tmp/demo-kb/faq.md", name: "faq.md", content: "# FAQ\nLead time is 15 days." }],
+  });
+
+  const backup = store1.exportBackup({ includeKb: true });
+  assert.equal(backup.manifest.includesKb, true);
+  assert.equal(backup.manifest.counts.kbFiles, 1);
+  assert.ok(backup.manifest.excludedSensitive.some(s => s.includes("API keys")));
+
+  // Restore into a second store that has existing data -> verify pre-restore safety backup created AND all 10 sections including KB restored!
+  const tempDir2 = fs.mkdtempSync(path.join(os.tmpdir(), "etrady-v030-csv-bk-2-"));
+  const store2 = new Store(tempDir2);
+  store2.putEntity("customers", { company: "Existing Local Business Before Restore" });
+
+  const restored = store2.restoreBackup(backup, { keepExistingBackup: true });
+  assert.ok(restored._preRestoreBackupPath && fs.existsSync(restored._preRestoreBackupPath));
+  const preRestoreDisk = JSON.parse(fs.readFileSync(restored._preRestoreBackupPath, "utf8"));
+  assert.equal(preRestoreDisk.customers[0].company, "Existing Local Business Before Restore");
+
+  // Reload store2 from disk to verify persistence of every section including KB
+  const store2Reloaded = new Store(tempDir2);
+  assert.equal(store2Reloaded.data.letterheads.length, 2);
+  assert.equal(store2Reloaded.data.profile.name, "Jordan Tester");
+  assert.equal(store2Reloaded.data.customers.length, 1);
+  assert.equal(store2Reloaded.data.products.length, 3);
+  assert.equal(store2Reloaded.data.products.find(p => p.sku === "RICH-900").image, "data:image/svg+xml;utf8,<svg/>");
+  assert.equal(store2Reloaded.data.inquiries.length, 1);
+  assert.equal(store2Reloaded.data.documents.length, 1);
+  assert.equal(store2Reloaded.data.packingLists.length, 1);
+  assert.equal(store2Reloaded.data.todos.length, 1);
+  assert.equal(store2Reloaded.data.kb.dir, "/tmp/demo-kb");
+  assert.equal(store2Reloaded.data.kb.files.length, 1);
+  assert.equal(store2Reloaded.data.kb.files[0].name, "faq.md");
 });
