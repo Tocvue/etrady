@@ -12,7 +12,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 const ARTIFACT_DIR =
   process.env.ETRADY_SCREENSHOT_DIR ||
-  "/Users/tangjian/.gemini/antigravity/brain/5dc58369-86d2-498f-b29a-b20db40d9e27";
+  path.join(__dirname, "..", "tmp", "desktop-smoke");
 
 async function waitFor(wc, expr, timeoutMs = 10000) {
   const deadline = Date.now() + timeoutMs;
